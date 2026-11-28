@@ -17,15 +17,20 @@ function Row({ a, b, bold }: { a: string; b: string; bold?: boolean }) {
   return <div className={`flex justify-between gap-3 ${bold ? 'font-black' : ''}`}><span>{a}</span><span className="tabular-nums">{b}</span></div>
 }
 
-export default async function PosShiftReportPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ size?: string; print?: string }> }) {
+export default async function PosShiftReportPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ size?: string; print?: string; sales?: string }> }) {
   const { id } = await params
-  const { size, print } = await searchParams
+  const { size, print, sales: showSales } = await searchParams
   const sb = createAdminClient()
   const shift = await loadShift(sb, id)
   if (!shift) notFound()
   const closed = shift.status === 'closed'
   const sum = closed && shift.summary ? shift.summary : await buildShiftSummary(sb, shift)
   const paper = size === '58' ? 58 : 80
+  // ?sales=1 → senarai setiap jualan shift (masa · no. resit · kaedah · jumlah) — dicetak sebelum tutup kedai untuk semakan staf
+  type SaleLine = { id: string; receipt_no: string | null; status: string; total: number | string; sold_at: string; pos_payments: { method: PosPayMethod; amount: number | string; status: string }[] | null }
+  const saleLines: SaleLine[] = showSales === '1'
+    ? (((await sb.from('pos_sales').select('id, receipt_no, status, total, sold_at, pos_payments(method, amount, status)').eq('shift_id', shift.id).order('sold_at')).data ?? []) as unknown as SaleLine[])
+    : []
   const variance = shift.variance ?? 0
 
   return (
@@ -94,11 +99,21 @@ export default async function PosShiftReportPage({ params, searchParams }: { par
             {sum.movements.map(m => <Row key={m.id} a={`${m.type === 'in' ? 'In' : 'Out'} · ${m.reason ?? '—'}`} b={`${m.type === 'out' ? '-' : ''}${rm(m.amount)}`} />)}
           </div>
         )}
+        {showSales === '1' && (
+          <div className="border-t border-dashed border-gray-400 pt-2">
+            <p className="font-bold">Sales list ({saleLines.filter(x => x.status === 'paid').length} paid{saleLines.some(x => x.status === 'void') ? `, ${saleLines.filter(x => x.status === 'void').length} void` : ''})</p>
+            {saleLines.length === 0 && <p className="text-gray-500">No sales.</p>}
+            {saleLines.map(x => {
+              const m = (x.pos_payments ?? []).filter(p => p.status === 'paid').map(p => POS_PAY_LABEL[p.method]).join('+')
+              return <Row key={x.id} a={`${fmtKl(x.sold_at).slice(-5)} #${(x.receipt_no ?? '').split('-').pop() ?? ''} ${x.status === 'void' ? 'VOID' : x.status === 'pending' ? 'UNPAID' : m}`} b={x.status === 'void' ? '—' : rm(Number(x.total))} />
+            })}
+          </div>
+        )}
         {shift.notes && <p className="border-t border-dashed border-gray-400 pt-2">Note: {shift.notes}</p>}
         {closed && <div className="pt-6 space-y-5"><p>Closed by: ______________</p><p>Checked by: ______________</p></div>}
         <div className="no-print pt-3 flex gap-2">
-          <a href={`/pos/shift-report/${shift.id}?print=1`} className="flex-1 h-10 grid place-items-center rounded-xl bg-gray-900 text-white font-bold">Print 80mm</a>
-          <a href={`/pos/shift-report/${shift.id}?print=1&size=58`} className="flex-1 h-10 grid place-items-center rounded-xl border border-gray-300 font-bold">Print 58mm</a>
+          <a href={`/pos/shift-report/${shift.id}?print=1${showSales === '1' ? '&sales=1' : ''}`} className="flex-1 h-10 grid place-items-center rounded-xl bg-gray-900 text-white font-bold">Print 80mm</a>
+          <a href={`/pos/shift-report/${shift.id}?print=1&size=58${showSales === '1' ? '&sales=1' : ''}`} className="flex-1 h-10 grid place-items-center rounded-xl border border-gray-300 font-bold">Print 58mm</a>
         </div>
       </article>
     </div>

@@ -10,6 +10,7 @@ import { PosNumpad } from '@/components/pos/numpad'
 import { PinPad } from '@/components/pos/pin-pad'
 import { rm } from '@/lib/pos/money'
 import { fmtKl } from '@/lib/pos/receipt'
+import { printPathSilently } from '@/components/pos/silent-print'
 import { POS_DECLARE_HINT, POS_DECLARE_METHODS, POS_PAY_LABEL, type PosPayMethod } from '@/lib/pos/types'
 import type { PosShiftRow, PosShiftSummary } from '@/lib/pos/shifts'
 
@@ -26,6 +27,7 @@ const toNum = (s: string) => { const n = Number(s); return Number.isFinite(n) ? 
 
 export function ShiftClient() {
   const { registerId, registerCode, cashier, isAdmin, settings, setShift } = usePosSession()
+  const [reportPrinted, setReportPrinted] = useState(false)   // wajib cetak laporan jualan sebelum tutup kedai (keputusan pemilik 29 Nov)
   const [data, setData] = useState<Data | null>(null)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
@@ -102,6 +104,7 @@ export function ShiftClient() {
   }
   const doClose = async () => {
     const shift = data?.shift; if (!shift) return
+    if (!reportPrinted) { toast.error('Print the sales report first (Step 1)'); return }
     const c = toNum(counted)
     if (counted === '' || Number.isNaN(c) || c < 0) { setField('cash'); toast.error('Enter the cash counted in the drawer'); return }
     for (const m of tenderMethods) { const d = toNum(decl[m] ?? ''); if ((decl[m] ?? '') === '' || Number.isNaN(d) || d < 0) { setField(m); toast.error(`Enter the ${POS_PAY_LABEL[m]} total`); return } }
@@ -214,8 +217,8 @@ export function ShiftClient() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 lg:gap-4">
             <button type="button" onClick={() => { setCashType('in'); setAmount(''); setReason(''); setSheet('in') }} className="h-16 lg:h-20 rounded-2xl bg-white border border-gray-200 text-[15px] lg:text-[19px] font-extrabold inline-flex items-center justify-center gap-2"><ArrowDownToLine className="h-5 w-5 lg:h-6 lg:w-6" /> Cash in</button>
             <button type="button" onClick={() => { setCashType('out'); setAmount(''); setReason(''); setSheet('out') }} className="h-16 lg:h-20 rounded-2xl bg-white border border-gray-200 text-[15px] lg:text-[19px] font-extrabold inline-flex items-center justify-center gap-2"><ArrowUpFromLine className="h-5 w-5 lg:h-6 lg:w-6" /> Cash out</button>
-            <button type="button" onClick={() => window.open(`/pos/shift-report/${shift.id}?print=1`, '_blank', 'noopener')} className="h-16 lg:h-20 rounded-2xl bg-white border border-gray-200 text-[15px] lg:text-[19px] font-extrabold inline-flex items-center justify-center gap-2"><Printer className="h-5 w-5 lg:h-6 lg:w-6" /> X report</button>
-            <button type="button" onClick={() => { setCounted(''); setDecl({}); setField('cash'); setNote(''); setSheet('close') }} className="h-16 lg:h-20 rounded-2xl text-white text-[15px] lg:text-[19px] font-extrabold inline-flex items-center justify-center gap-2" style={{ background: '#E11D2A' }}><DoorClosed className="h-5 w-5 lg:h-6 lg:w-6" /> Close store</button>
+            <button type="button" onClick={() => window.open(`/pos/shift-report/${shift.id}?print=1&sales=1`, '_blank', 'noopener')} className="h-16 lg:h-20 rounded-2xl bg-white border border-gray-200 text-[15px] lg:text-[19px] font-extrabold inline-flex items-center justify-center gap-2"><Printer className="h-5 w-5 lg:h-6 lg:w-6" /> X report</button>
+            <button type="button" onClick={() => { setCounted(''); setDecl({}); setField('cash'); setNote(''); setReportPrinted(false); setSheet('close') }} className="h-16 lg:h-20 rounded-2xl text-white text-[15px] lg:text-[19px] font-extrabold inline-flex items-center justify-center gap-2" style={{ background: '#E11D2A' }}><DoorClosed className="h-5 w-5 lg:h-6 lg:w-6" /> Close store</button>
           </div>
         </>
       )}
@@ -232,6 +235,11 @@ export function ShiftClient() {
       {/* Tutup kedai — isytihar semua jenis bayaran */}
       <PosSheet open={sheet === 'close'} onClose={() => setSheet(null)} title="Close store — declare all payments" wide>
         <div className="space-y-3">
+          {/* Langkah 1 sebelum tutup: cetak laporan jualan hari ini (setiap jualan + jumlah) supaya staf semak dengan resit/laci */}
+          {shift && (
+            <button type="button" onClick={() => { const q = `/pos/shift-report/${shift.id}?print=1&sales=1&size=${settings?.paperWidth ?? 80}`; if (settings?.silentPrint) { printPathSilently(q); toast.success('Printing sales report…', { duration: 1500 }) } else window.open(q, '_blank', 'noopener'); setReportPrinted(true) }}
+              className={`w-full h-14 rounded-2xl border text-[15px] font-extrabold inline-flex items-center justify-center gap-2 ${reportPrinted ? 'bg-gray-100 border-gray-200 text-gray-600' : 'bg-white border-gray-900 text-gray-900'}`}><Printer className="h-5 w-5" /> {reportPrinted ? 'Report printed · tap to reprint' : 'Step 1 · Print today&apos;s sales report (required)'}</button>
+          )}
           <p className="text-[14px] lg:text-[15px] text-gray-500">Tap each line and enter the real total: cash counted in the drawer (including the float){tenderMethods.length > 0 ? ', and the totals from the bank app / terminal settlement slips' : ''}.</p>
           <div className="space-y-2">
             <TenderRow label="Cash counted in drawer" hint="All notes and coins, including the float" value={counted} active={field === 'cash'} onSelect={() => setField('cash')}
@@ -244,7 +252,7 @@ export function ShiftClient() {
             })}
           </div>
           <input value={note} onChange={e => setNote(e.target.value)} placeholder="Note (optional) — e.g. RM5 short, gave wrong change" className="w-full h-14 px-4 rounded-xl border border-gray-300 text-[16px]" />
-          <div className="max-w-md mx-auto w-full"><PosNumpad value={fieldValue} onChange={setFieldValue} decimal maxLen={9} size="lg" onEnter={doClose} enterLabel={busy ? 'Closing…' : allEntered ? 'Close store' : 'Enter all totals to close'} disabled={busy} /></div>
+          <div className="max-w-md mx-auto w-full"><PosNumpad value={fieldValue} onChange={setFieldValue} decimal maxLen={9} size="lg" onEnter={doClose} enterLabel={busy ? 'Closing…' : !reportPrinted ? 'Print the report first' : allEntered ? 'Close store' : 'Enter all totals to close'} disabled={busy} /></div>
         </div>
       </PosSheet>
 
