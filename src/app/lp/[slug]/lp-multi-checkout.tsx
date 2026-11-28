@@ -4,6 +4,7 @@ import { readLpAff } from '@/lib/affiliate-attribution'   // pautan affiliate LP
 import { useState, useEffect, useCallback } from 'react'
 import { lpTrackInitiateCheckout } from '@/lib/lp-tracking'
 import { toast } from 'sonner'
+import { CodOtpBlock } from '@/components/checkout/cod-otp-block'
 import { CheckCircle, MessageCircle, ChevronRight, Lock, Truck, Tag, PackageX } from 'lucide-react'
 import type { Product, ProductVariant } from '@/types'
 import { VariantOptionPicker } from '@/components/store/variant-option-picker'
@@ -58,6 +59,10 @@ export function LpMultiCheckout({ products, stocks, slug, freeMin = 80, pickupEn
   const [fetchingFee, setFetchingFee] = useState(false)
   const [postcodeBlocked, setPostcodeBlocked] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  // OTP COD LP (173): kunci butang hantar bila COD dipilih & nombor belum sah; server tetap kuat kuasa (403 COD_OTP_REQUIRED)
+  const [codOtp, setCodOtp] = useState<{ required: boolean; verified: boolean }>({ required: false, verified: false })
+  const onCodOtpStatus = useCallback((required: boolean, verified: boolean) => setCodOtp({ required, verified }), [])
+  const codBlocked = paymentMethod === 'cod' && codOtp.required && !codOtp.verified
   const [result, setResult] = useState<{ order_number: string; total: number; payment_method: string; needs_approval?: boolean } | null>(null)
   // Penghantaran vs ambil sendiri (pickup)
   const [deliveryMethod, setDeliveryMethod] = useState<'delivery' | 'pickup'>('delivery')
@@ -217,6 +222,7 @@ export function LpMultiCheckout({ products, stocks, slug, freeMin = 80, pickupEn
       if (!res.ok) {
         // Pelayan tolak diskaun flash (tamat/sudah dituntut) → padamkan di UI supaya jumlah yang dipapar jujur
         if (data.flash_reason) flash.setInactive(data.flash_reason)
+        if (data.code === 'COD_OTP_REQUIRED') setCodOtp({ required: true, verified: false })
         toast.error(data.error ?? 'Gagal buat pesanan'); return
       }
       if (data.checkoutUrl) { window.location.href = data.checkoutUrl; return }
@@ -583,6 +589,7 @@ export function LpMultiCheckout({ products, stocks, slug, freeMin = 80, pickupEn
           )}
 
           {/* Kod promosi */}
+          {paymentMethod === 'cod' && <div style={{ marginBottom: 14 }}><CodOtpBlock phone={form.phone} scope="lp" onStatus={onCodOtpStatus} /></div>}
           <div style={{ marginBottom: 14 }}>
             {appliedPromo ? (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: 12, padding: '10px 14px' }}>
@@ -691,7 +698,7 @@ export function LpMultiCheckout({ products, stocks, slug, freeMin = 80, pickupEn
             </div>
           </div>
 
-          <button type="submit" disabled={submitting || activeSelections.length === 0 || postcodeBad}
+          <button type="submit" disabled={submitting || codBlocked || activeSelections.length === 0 || postcodeBad}
             style={{
               width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
               padding: 16, borderRadius: 14, border: 'none',

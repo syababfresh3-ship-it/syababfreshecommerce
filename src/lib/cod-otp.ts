@@ -11,9 +11,12 @@ import { sendWhatsApp } from '@/lib/murpati'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SB = SupabaseClient<any, any, any>
 
-export const COD_OTP_KEYS = ['cod_otp_enabled', 'cod_otp_template', 'cod_otp_lang', 'cod_otp_valid_days', 'cod_otp_fallback_gateway'] as const
-export interface CodOtpConfig { enabled: boolean; template: string; lang: string; validDays: number; fallbackGateway: boolean }
-export const COD_OTP_DEFAULTS: CodOtpConfig = { enabled: false, template: 'syabab_otp', lang: 'ms', validDays: 30, fallbackGateway: true }
+export const COD_OTP_KEYS = ['cod_otp_enabled', 'cod_otp_lp_enabled', 'cod_otp_template', 'cod_otp_lang', 'cod_otp_valid_days', 'cod_otp_fallback_gateway'] as const
+/** enabled = checkout kedai; lpEnabled = LP (/api/lp/[slug]/order) — suis berasingan supaya boleh dihidupkan berperingkat. */
+export interface CodOtpConfig { enabled: boolean; lpEnabled: boolean; template: string; lang: string; validDays: number; fallbackGateway: boolean }
+export const COD_OTP_DEFAULTS: CodOtpConfig = { enabled: false, lpEnabled: false, template: 'syabab_otp', lang: 'ms', validDays: 30, fallbackGateway: true }
+export type CodOtpScope = 'store' | 'lp'
+export const codOtpOn = (cfg: CodOtpConfig, scope: CodOtpScope) => (scope === 'lp' ? cfg.lpEnabled : cfg.enabled)
 const TEMPLATE_RE = /^[a-z0-9_]{1,512}$/
 const LANG_RE = /^[a-z]{2}(_[A-Z]{2})?$/
 
@@ -22,6 +25,7 @@ export function parseCodOtpConfig(rows: { key: string; value: string | null }[] 
   const days = Number(m.get('cod_otp_valid_days'))
   return {
     enabled: m.get('cod_otp_enabled') === 'on',
+    lpEnabled: m.get('cod_otp_lp_enabled') === 'on',
     template: TEMPLATE_RE.test(m.get('cod_otp_template') ?? '') ? (m.get('cod_otp_template') as string) : COD_OTP_DEFAULTS.template,
     lang: LANG_RE.test(m.get('cod_otp_lang') ?? '') ? (m.get('cod_otp_lang') as string) : COD_OTP_DEFAULTS.lang,
     validDays: Number.isFinite(days) && days >= 1 && days <= 365 ? Math.floor(days) : COD_OTP_DEFAULTS.validDays,

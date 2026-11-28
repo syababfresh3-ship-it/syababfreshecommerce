@@ -24,6 +24,7 @@ export async function PATCH(request: Request) {
   const b = await request.json().catch(() => ({})) as Partial<CodOtpConfig>
   const rows: { key: (typeof COD_OTP_KEYS)[number]; value: string }[] = []
   if (typeof b.enabled === 'boolean') rows.push({ key: 'cod_otp_enabled', value: b.enabled ? 'on' : 'off' })
+  if (typeof b.lpEnabled === 'boolean') rows.push({ key: 'cod_otp_lp_enabled', value: b.lpEnabled ? 'on' : 'off' })
   if (typeof b.template === 'string') {
     if (!/^[a-z0-9_]{1,512}$/.test(b.template)) return NextResponse.json({ error: 'Nama templat: huruf kecil, nombor, garis bawah' }, { status: 400 })
     rows.push({ key: 'cod_otp_template', value: b.template })

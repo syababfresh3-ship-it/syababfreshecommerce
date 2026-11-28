@@ -1,4 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getCodOtpConfig, isCodVerified } from '@/lib/cod-otp'
+import { normalizePhone } from '@/lib/phone'
 import { deductLpOrderStock } from '@/lib/stock'
 import { createClient } from '@/lib/supabase/server'
 import { getAppSettings } from '@/lib/app-settings'
@@ -111,6 +113,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     return NextResponse.json({ error: 'Terlalu banyak item' }, { status: 400 })
   if (!VALID_PAYMENT.includes(payment_method))
     return NextResponse.json({ error: 'Kaedah bayaran tidak sah' }, { status: 400 })
+  // OTP COD untuk LP (migration 173, suis cod_otp_lp_enabled): nombor mesti sudah disahkan
+  if (payment_method === 'cod') {
+    const codAdmin = createAdminClient()
+    const codCfg = await getCodOtpConfig(codAdmin)
+    if (codCfg.lpEnabled) {
+      const codPhone = normalizePhone(String(phone ?? ''))
+      if (!codPhone || !(await isCodVerified(codAdmin, codPhone, codCfg)))
+        return NextResponse.json({ error: 'Sahkan nombor WhatsApp anda untuk pesanan COD', code: 'COD_OTP_REQUIRED' }, { status: 403 })
+    }
+  }
 
   for (const item of items as OrderItem[]) {
     if (!item.product_id || typeof item.product_id !== 'string')

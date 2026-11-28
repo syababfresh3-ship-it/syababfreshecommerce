@@ -8,7 +8,7 @@ import { isValidPhone } from '@/lib/phone'
 // Blok pengesahan nombor WhatsApp untuk COD (migration 173). Dipaparkan di bawah pilihan COD di checkout.
 // Status: ciri mati → tiada paparan & dianggap sah; nombor sudah sah (30 hari) → tanda hijau; belum → hantar kod → masukkan 6 digit.
 // onStatus(required, verified) → page kunci butang "Bayar Sekarang" bila required && !verified.
-export function CodOtpBlock({ phone, onStatus }: { phone: string; onStatus: (required: boolean, verified: boolean) => void }) {
+export function CodOtpBlock({ phone, onStatus, scope = 'store' }: { phone: string; onStatus: (required: boolean, verified: boolean) => void; scope?: 'store' | 'lp' }) {
   const [enabled, setEnabled] = useState<boolean | null>(null)
   const [verified, setVerified] = useState(false)
   const [sent, setSent] = useState(false)
@@ -25,7 +25,7 @@ export function CodOtpBlock({ phone, onStatus }: { phone: string; onStatus: (req
     if (key === lastChecked.current) return
     const t = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/checkout/cod-otp?phone=${encodeURIComponent(phone)}`)
+        const res = await fetch(`/api/checkout/cod-otp?phone=${encodeURIComponent(phone)}&scope=${scope}`)
         const j = await res.json().catch(() => ({}))
         lastChecked.current = key
         setEnabled(!!j.enabled); setVerified(!!j.verified); setSent(false); setCode('')
@@ -33,7 +33,7 @@ export function CodOtpBlock({ phone, onStatus }: { phone: string; onStatus: (req
       } catch { /* abaikan — server tetap kuat kuasa */ }
     }, 400)
     return () => clearTimeout(t)
-  }, [phone, validPhone, enabled, onStatus])
+  }, [phone, validPhone, enabled, onStatus, scope])
 
   useEffect(() => {
     if (cooldown <= 0) return
@@ -46,7 +46,7 @@ export function CodOtpBlock({ phone, onStatus }: { phone: string; onStatus: (req
   const send = async () => {
     setBusy(true)
     try {
-      const res = await fetch('/api/checkout/cod-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) })
+      const res = await fetch('/api/checkout/cod-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, scope }) })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) { toast.error(j.error ?? 'Gagal hantar kod'); return }
       if (j.verified) { setVerified(true); onStatus(true, true); return }

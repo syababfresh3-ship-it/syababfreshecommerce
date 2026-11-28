@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { ShieldCheck, Send, Save } from 'lucide-react'
 
 // Kad tetapan OTP COD (migration 173): hidup/mati, nama templat Authentication, bahasa, tempoh ingat, fallback gateway, ujian hantar.
-interface Cfg { enabled: boolean; template: string; lang: string; validDays: number; fallbackGateway: boolean }
+interface Cfg { enabled: boolean; lpEnabled: boolean; template: string; lang: string; validDays: number; fallbackGateway: boolean }
 
 export function CodOtpCard() {
   const [cfg, setCfg] = useState<Cfg | null>(null)
@@ -48,7 +48,10 @@ export function CodOtpCard() {
           <p className="text-xs text-gray-500 mt-1">Pelanggan yang pilih Bayar Semasa Terima mesti sahkan nombor WhatsApp dengan kod 6 digit (templat Authentication nombor Official). Nombor sah diingati {cfg.validDays} hari. {verified30d} nombor disahkan dalam 30 hari.</p>
           {!official && <p className="text-xs text-amber-700 mt-1">WHATSAPP_PHONE_NUMBER_ID tidak ditetapkan — templat tidak boleh dihantar, hanya fallback gateway.</p>}
         </div>
-        <label className="inline-flex items-center gap-2 text-sm font-semibold shrink-0"><input type="checkbox" checked={cfg.enabled} onChange={e => setCfg({ ...cfg, enabled: e.target.checked })} className="h-4 w-4 accent-gray-800" /> Hidup</label>
+        <div className="flex flex-col gap-1.5 shrink-0">
+          <label className="inline-flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={cfg.enabled} onChange={e => setCfg({ ...cfg, enabled: e.target.checked })} className="h-4 w-4 accent-gray-800" /> Checkout kedai</label>
+          <label className="inline-flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={cfg.lpEnabled} onChange={e => setCfg({ ...cfg, lpEnabled: e.target.checked })} className="h-4 w-4 accent-gray-800" /> Landing page (LP)</label>
+        </div>
       </div>
       <div className="grid sm:grid-cols-3 gap-3">
         <label className="block text-xs font-semibold text-gray-600">Nama templat<input value={cfg.template} onChange={e => setCfg({ ...cfg, template: e.target.value.trim() })} className={`${inp} w-full mt-1 font-mono`} placeholder="syabab_otp" /></label>

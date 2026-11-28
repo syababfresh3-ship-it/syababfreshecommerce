@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLpCart } from '@/lib/stores/lp-cart'
 import { lpTrackInitiateCheckout } from '@/lib/lp-tracking'
 import { toast } from 'sonner'
+import { CodOtpBlock } from '@/components/checkout/cod-otp-block'
 import { ShoppingBag, X, Minus, Plus, User, Phone, Mail, MapPin, Hash, ChevronRight, CheckCircle, MessageCircle, Trash2 } from 'lucide-react'
 import { freeDeliveryActive } from '@/lib/shipping'
 import { lookupPromo, promoDiscount, type AppliedPromo } from '@/lib/lp-promo'
@@ -35,6 +36,10 @@ export function LpCartBar({ slug, freeMin = 80, pickupEnabled = false, hideBar =
   const [deliveryFee, setDeliveryFee] = useState<number | null>(null)
   const [fetchingFee, setFetchingFee] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  // OTP COD LP (173): kunci butang hantar bila COD dipilih & nombor belum sah; server tetap kuat kuasa (403 COD_OTP_REQUIRED)
+  const [codOtp, setCodOtp] = useState<{ required: boolean; verified: boolean }>({ required: false, verified: false })
+  const onCodOtpStatus = useCallback((required: boolean, verified: boolean) => setCodOtp({ required, verified }), [])
+  const codBlocked = form.payment_method === 'cod' && codOtp.required && !codOtp.verified
   const [orderResult, setOrderResult] = useState<{ order_number: string; total: number; needs_approval?: boolean } | null>(null)
   // Penghantaran vs ambil sendiri (pickup)
   const [deliveryMethod, setDeliveryMethod] = useState<'delivery' | 'pickup'>('delivery')
@@ -172,6 +177,7 @@ export function LpCartBar({ slug, freeMin = 80, pickupEnabled = false, hideBar =
       const data = await res.json()
       if (!res.ok) {
         if (data.flash_reason) flash.setInactive(data.flash_reason)   // pelayan tolak diskaun flash → UI jujur
+        if (data.code === 'COD_OTP_REQUIRED') setCodOtp({ required: true, verified: false })
         toast.error(data.error ?? 'Gagal buat pesanan'); return
       }
       setOrderResult(data)
@@ -342,6 +348,7 @@ export function LpCartBar({ slug, freeMin = 80, pickupEnabled = false, hideBar =
                   {paymentMethods.length === 0 && (
                     <p className="text-xs text-gray-400 text-center py-2">Memuatkan kaedah bayaran...</p>
                   )}
+          {form.payment_method === 'cod' && <div style={{ marginBottom: 14 }}><CodOtpBlock phone={form.phone} scope="lp" onStatus={onCodOtpStatus} /></div>}
 
                   {/* Kod promosi */}
                   {appliedPromo ? (
@@ -410,7 +417,7 @@ export function LpCartBar({ slug, freeMin = 80, pickupEnabled = false, hideBar =
                     {!isPickup && !hasFreeShip && freeOn && sub < FREE_MIN && <p className="text-[11px] text-gray-400">Tambah RM{(FREE_MIN - sub).toFixed(2)} lagi untuk penghantaran percuma</p>}
                   </div>
 
-                  <button type="submit" disabled={submitting || items.length === 0}
+                  <button type="submit" disabled={submitting || codBlocked || items.length === 0}
                     className="w-full flex items-center justify-center gap-2 py-4 bg-green-500 text-white rounded-2xl font-black text-base hover:bg-green-600 disabled:opacity-50 active:scale-[0.98] transition-all shadow-[0_4px_20px_rgba(34,197,94,0.4)]">
                     {submitting ? 'Menghantar...' : <><ChevronRight className="h-5 w-5" />Sahkan Pesanan</>}
                   </button>

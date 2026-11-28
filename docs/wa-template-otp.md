@@ -18,4 +18,4 @@ Dicipta oleh pemilik di WhatsApp Manager (Meta Business Suite). Diperlukan supay
   (templat gagal — ralat Meta dipaparkan; kod tetap sampai melalui gateway untuk ujian).
 - Payload yang dihantar: body `{{1}}` = kod, butang URL indeks 0 = kod (format wajib Meta untuk Authentication).
 - Nombor yang sah direkod dalam `cod_verified_phones` (migration 173); pesanan COD dari checkout kedai (`/api/orders`,
-  `/api/store/guest-order`) ditolak 403 `COD_OTP_REQUIRED` jika ciri hidup dan nombor belum sah. LP tidak disentuh.
+  `/api/store/guest-order`) ditolak 403 `COD_OTP_REQUIRED` jika suis "Checkout kedai" hidup; pesanan LP (`/api/lp/[slug]/order`) ditolak jika suis "Landing page (LP)" hidup (`cod_otp_lp_enabled`). Blok sahkan dipasang pada ketiga-tiga checkout LP (inline, multi, cart bar) dan hanya muncul bila COD dipilih dan suis LP hidup.
