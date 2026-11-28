@@ -12,6 +12,8 @@ import { evaluatePromo } from '@/lib/promo-rules'
 import { countGuestPromoUses } from '@/lib/promo-usage'
 import { stampAffiliateAttributions, type AffLine } from '@/lib/affiliate-stamp'
 import { NextResponse } from 'next/server'
+import { getCodOtpConfig, isCodVerified } from '@/lib/cod-otp'
+import { normalizePhone } from '@/lib/phone'
 
 // Guest checkout STOREFRONT — tanpa login. Disimpan dalam lp_guest_orders
 // (page_id null, source 'store-guest') supaya guna semula infra guest sedia ada:
@@ -79,6 +81,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Terlalu banyak item' }, { status: 400 })
   if (!VALID_PAYMENT.includes(payment_method))
     return NextResponse.json({ error: 'Kaedah bayaran tidak sah' }, { status: 400 })
+  // OTP COD (migration 173): nombor mesti sudah disahkan bila ciri hidup
+  if (payment_method === 'cod') {
+    const codAdmin = createAdminClient()
+    const codCfg = await getCodOtpConfig(codAdmin)
+    if (codCfg.enabled) {
+      const codPhone = normalizePhone(String(phone ?? ''))
+      if (!codPhone || !(await isCodVerified(codAdmin, codPhone, codCfg)))
+        return NextResponse.json({ error: 'Sahkan nombor WhatsApp anda untuk pesanan COD', code: 'COD_OTP_REQUIRED' }, { status: 403 })
+    }
+  }
 
   for (const item of items as OrderItem[]) {
     if (!item.product_id || typeof item.product_id !== 'string')

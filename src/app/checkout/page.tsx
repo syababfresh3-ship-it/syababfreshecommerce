@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import { isChipMethod } from '@/lib/chip-methods'
 import { CartSync } from '@/components/store/cart-sync'
+import { CodOtpBlock } from '@/components/checkout/cod-otp-block'
 import type { Address } from '@/types'
 
 const PAYMENT_ICONS: Record<string, React.ElementType> = {
@@ -186,6 +187,10 @@ export default function CheckoutPage() {
     email: '',
   })
   const [website, setWebsite] = useState('') // honeypot anti-bot (guest sahaja)
+  // OTP COD (173): [perlu, sah] — kunci Bayar Sekarang bila COD dipilih & nombor belum sah; server tetap kuat kuasa (403 COD_OTP_REQUIRED)
+  const [codOtp, setCodOtp] = useState<{ required: boolean; verified: boolean }>({ required: false, verified: false })
+  const onCodOtpStatus = useCallback((required: boolean, verified: boolean) => setCodOtp({ required, verified }), [])
+  const codBlocked = form.payment_method === 'cod' && codOtp.required && !codOtp.verified
   // Sprint 3E: bandar/negeri (autofill dari zon, boleh diedit), ralat inline,
   // pilihan simpan alamat manual (member sahaja).
   const [manualCity, setManualCity] = useState('')
@@ -583,6 +588,7 @@ export default function CheckoutPage() {
     setErrors(fieldErrors)
     const firstBad = firstErrorField(fieldErrors)
     if (firstBad) { scrollToField(firstBad); return }
+    if (codBlocked) { toast.error('Sahkan nombor WhatsApp anda dahulu untuk COD'); return }
 
     setLoading(true)
 
@@ -632,6 +638,7 @@ export default function CheckoutPage() {
       })
       if (!guestRes.ok) {
         const err = await guestRes.json().catch(() => ({}))
+        if (err.code === 'COD_OTP_REQUIRED') setCodOtp({ required: true, verified: false })
         toast.error(err.error ?? 'Gagal buat pesanan. Cuba lagi.')
         setLoading(false)
         return
@@ -679,6 +686,7 @@ export default function CheckoutPage() {
 
     if (!orderRes.ok) {
       const err = await orderRes.json().catch(() => ({}))
+      if (err.code === 'COD_OTP_REQUIRED') setCodOtp({ required: true, verified: false })
       toast.error(err.error ?? 'Gagal buat pesanan. Cuba lagi.')
       setLoading(false)
       return
@@ -1269,9 +1277,9 @@ export default function CheckoutPage() {
               const selected = form.payment_method === opt.value
               return (
                 // payment step UI: full card tap target, icon changes on select
+                <div key={opt.value}>
                 <button
-                  key={opt.value}
-                  type="button"
+                                    type="button"
                   onClick={() => setForm((p) => ({ ...p, payment_method: opt.value }))}
                   className={`w-full flex items-center gap-3.5 p-3.5 rounded-2xl border-2 transition-all active:scale-[0.98] will-change-transform text-left ${
                     selected
@@ -1306,6 +1314,8 @@ export default function CheckoutPage() {
                     {selected && <CheckCircle2 className="h-3.5 w-3.5 text-white fill-white" />}
                   </div>
                 </button>
+                {opt.value === 'cod' && selected && <CodOtpBlock phone={form.phone} onStatus={onCodOtpStatus} />}
+                </div>
               )
             })}
           </div>
@@ -1523,8 +1533,8 @@ export default function CheckoutPage() {
         <button
           form="checkout-form"
           type="submit"
-          disabled={loading}
-          className="w-full flex items-center justify-center gap-2.5 bg-[#E11D2A] text-white font-bold py-4 rounded-2xl text-base shadow-[0_4px_18px_rgba(225,29,42,0.38)] disabled:opacity-60 active:scale-[0.98] transition-all will-change-transform"
+          disabled={loading || codBlocked}
+          className="w-full flex items-center justify-center gap-2.5 bg-[#E11D2A] disabled:opacity-60 text-white font-bold py-4 rounded-2xl text-base shadow-[0_4px_18px_rgba(225,29,42,0.38)] disabled:opacity-60 active:scale-[0.98] transition-all will-change-transform"
         >
           {loading ? (
             <>

@@ -1,6 +1,7 @@
 'use client'
 
 import { OpsAlertsCard } from './ops-alerts-card'
+import { CodOtpCard } from './cod-otp-card'
 
 import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
@@ -202,6 +203,7 @@ export default function WhatsAppTemplatesPage() {
 
       {/* Amaran operasi ke kumpulan staf melalui nombor gateway (lib/ops-alerts) */}
       <OpsAlertsCard />
+      <CodOtpCard />
 
       <div className="space-y-4">
         {TEMPLATES.map(t => (

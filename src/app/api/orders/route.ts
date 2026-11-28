@@ -9,6 +9,8 @@ import { markCheckoutSessionsRecovered } from '@/lib/checkout-session'
 import { evaluatePromo } from '@/lib/promo-rules'
 import { stampAffiliateAttributions, type AffLine } from '@/lib/affiliate-stamp'
 import { queueOpsAlert, opsCodText } from '@/lib/ops-alerts'
+import { getCodOtpConfig, isCodVerified } from '@/lib/cod-otp'
+import { normalizePhone } from '@/lib/phone'
 
 interface CartItem {
   product_id: string
@@ -53,6 +55,18 @@ export async function POST(request: Request) {
   if (!payment_method || typeof payment_method !== 'string') return NextResponse.json({ error: 'Kaedah bayaran diperlukan' }, { status: 400 })
   const VALID_PAYMENT_METHODS = ['fpx', 'fpx_b2b', 'card', 'duitnow', 'shopee_pay', 'ewallet', 'cod', 'bank_transfer']
   if (!VALID_PAYMENT_METHODS.includes(payment_method)) return NextResponse.json({ error: 'Kaedah bayaran tidak sah' }, { status: 400 })
+  // OTP COD (migration 173): bila ciri hidup, nombor WhatsApp pesanan COD mesti sudah disahkan (cod_verified_phones)
+  if (payment_method === 'cod') {
+    const codAdmin = createAdminClient()
+    const codCfg = await getCodOtpConfig(codAdmin)
+    if (codCfg.enabled) {
+      const l0 = String(delivery_address).split('\n')[0]; const si = l0.indexOf(' | ')
+      const codPhone = normalizePhone(si > 0 ? l0.substring(si + 3).trim() : '')
+      if (!codPhone || !(await isCodVerified(codAdmin, codPhone, codCfg))) {
+        return NextResponse.json({ error: 'Sahkan nombor WhatsApp anda untuk pesanan COD', code: 'COD_OTP_REQUIRED' }, { status: 403 })
+      }
+    }
+  }
 
   // Validate item structure
   for (const item of items as CartItem[]) {
