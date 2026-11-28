@@ -89,7 +89,7 @@ export function PaymentDropdown({
   const [loading, setLoading] = useState(false)
   const router = useRouter()
 
-  const isAuto = !allowManual && (paymentMethod === 'fpx' || paymentMethod === 'ewallet')
+  const isAuto = !allowManual && (paymentMethod === 'fpx' || paymentMethod === 'ewallet' || paymentMethod === 'shopee_pay')
   const isRefunded = currentStatus === 'refunded'
 
   async function handleChange(next: string) {

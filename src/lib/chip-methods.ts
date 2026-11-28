@@ -14,6 +14,7 @@ export const CHIP_WHITELIST: Record<string, string[]> = {
   fpx_b2b: ["fpx_b2b1"],
   duitnow: ["duitnow_qr"],
   card: ["visa", "mastercard"],
+  shopee_pay: ["shopee_pay"],   // disahkan diterima CHIP 29 Nov 2026 ('shopeepay' ditolak)
 };
 
 // Kaedah yang pergi ke CHIP (online). ewallet dikekalkan untuk keserasian lama.
@@ -22,6 +23,7 @@ export const CHIP_METHODS = new Set<string>([
   "fpx_b2b",
   "duitnow",
   "card",
+  "shopee_pay",
   "ewallet",
 ]);
 

@@ -45,6 +45,7 @@ const paymentMethodLabel: Record<string, string> = {
   card: 'Kad Kredit/Debit',
   duitnow: 'DuitNow QR',
   ewallet: 'E-Wallet',
+  shopee_pay: 'ShopeePay',
   cod: 'Cash On Delivery',
   bank_transfer: 'Pindahan Bank',
 }

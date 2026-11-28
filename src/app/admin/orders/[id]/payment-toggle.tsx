@@ -21,7 +21,7 @@ export function PaymentToggle({
   const [loading, setLoading] = useState(false)
   const router = useRouter()
   const isBankTransfer = paymentMethod === 'bank_transfer'
-  const isAutoPayment = paymentMethod === 'fpx' || paymentMethod === 'ewallet'
+  const isAutoPayment = paymentMethod === 'fpx' || paymentMethod === 'ewallet' || paymentMethod === 'shopee_pay'
 
   async function markPaid() {
     if (status === 'paid') return

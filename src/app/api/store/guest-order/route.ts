@@ -18,7 +18,7 @@ import { NextResponse } from 'next/server'
 // CHIP, verify-payment, loyalty-match ikut telefon/email, refund terperinci, admin.
 // Member yang login guna jalur lain (/api/orders) — jalur ini TIDAK menyentuhnya.
 
-const VALID_PAYMENT = ['cod', 'bank_transfer', 'fpx', 'fpx_b2b', 'card', 'duitnow', 'ewallet']
+const VALID_PAYMENT = ['cod', 'bank_transfer', 'fpx', 'fpx_b2b', 'card', 'duitnow', 'shopee_pay', 'ewallet']
 const CHIP_API_URL = 'https://gate.chip-in.asia/api/v1'
 
 function getAppUrl() {

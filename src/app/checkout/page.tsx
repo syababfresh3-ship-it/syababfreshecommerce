@@ -34,6 +34,7 @@ const PAYMENT_ICONS: Record<string, React.ElementType> = {
   card:         CreditCard,
   duitnow:      QrCode,
   ewallet:      Smartphone,
+  shopee_pay:   Smartphone,
   cod:          PackageCheck,
   bank_transfer:ArrowLeftRight,
 }

@@ -243,7 +243,7 @@ export default async function ShippingExportsPage({
   // export & jadi AWB pendua. COD/bank transfer ship macam biasa (bayar masa hantar).
   // Polisi sama dengan senarai Orders (isPaidOrOffline).
   const isPayable = (o: ExportOrder) =>
-    ['fpx', 'ewallet'].includes(o.payment_method) ? o.payment_status === 'paid' : true
+    ['fpx', 'ewallet', 'shopee_pay'].includes(o.payment_method) ? o.payment_status === 'paid' : true
 
   // Tab Export — order hantar sahaja (pickup dibuang)
   const allOrders = [...deliveryOrders, ...lpDelivery].filter(isPayable).sort(

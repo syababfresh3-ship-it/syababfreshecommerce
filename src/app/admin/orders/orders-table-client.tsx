@@ -20,7 +20,7 @@ const statusConfig: Record<string, { label: string; cls: string }> = {
 }
 
 const methodLabel: Record<string, string> = {
-  fpx: 'FPX', ewallet: 'E-Wallet', cod: 'COD', bank_transfer: 'Bank Transfer',
+  fpx: 'FPX', ewallet: 'E-Wallet', shopee_pay: 'ShopeePay', cod: 'COD', bank_transfer: 'Bank Transfer',
 }
 
 function formatDate(dateStr: string) {

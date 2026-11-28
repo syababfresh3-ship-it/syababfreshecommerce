@@ -69,7 +69,7 @@ export function PaymentToggle({
 
   const isCod = paymentMethod === 'cod'
   const isBankTransfer = paymentMethod === 'bank_transfer'
-  const isAutoPayment = paymentMethod === 'fpx' || paymentMethod === 'ewallet'
+  const isAutoPayment = paymentMethod === 'fpx' || paymentMethod === 'ewallet' || paymentMethod === 'shopee_pay'
 
   // FPX / E-Wallet — auto via webhook, jangan bagi staff tertekan
   if (isAutoPayment) {

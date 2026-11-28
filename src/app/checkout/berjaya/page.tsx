@@ -28,7 +28,7 @@ export default async function CheckoutBerjayaPage({ searchParams }: Props) {
     : order ? [{ product_name: order.product_name, variant_name: order.variant_name, quantity: order.quantity, unit_price: order.unit_price }]
     : []
 
-  const isOnline = order ? ['fpx', 'ewallet'].includes(order.payment_method) : false
+  const isOnline = order ? ['fpx', 'ewallet', 'shopee_pay'].includes(order.payment_method) : false
 
   return (
     <div className="min-h-screen bg-gray-50">

@@ -16,6 +16,7 @@ interface PaymentMethod {
 const METHOD_META: Record<string, { icon: React.ElementType; color: string; bg: string }> = {
   fpx:          { icon: Building2,      color: 'text-blue-600',   bg: 'bg-blue-100'   },
   ewallet:      { icon: Smartphone,     color: 'text-purple-600', bg: 'bg-purple-100' },
+  shopee_pay:   { icon: Smartphone,     color: 'text-orange-600', bg: 'bg-orange-100' },
   cod:          { icon: PackageCheck,   color: 'text-green-600',  bg: 'bg-green-100'  },
   bank_transfer:{ icon: ArrowLeftRight, color: 'text-orange-600', bg: 'bg-orange-100' },
 }
