@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLpCart } from '@/lib/stores/lp-cart'
 import { lpTrackInitiateCheckout } from '@/lib/lp-tracking'
 import { toast } from 'sonner'
+import { CodNotice } from '@/components/store/cod-notice'
 import { CodOtpBlock } from '@/components/checkout/cod-otp-block'
 import { ShoppingBag, X, Minus, Plus, User, Phone, Mail, MapPin, Hash, ChevronRight, CheckCircle, MessageCircle, Trash2 } from 'lucide-react'
 import { freeDeliveryActive } from '@/lib/shipping'
@@ -449,6 +450,7 @@ export function LpCartBar({ slug, freeMin = 80, pickupEnabled = false, hideBar =
                     <span className="text-green-600">RM{orderResult?.total.toFixed(2)}</span>
                   </div>
                 </div>
+                {form.payment_method === 'cod' && orderResult && <div className="w-full mb-6"><CodNotice orderNumber={orderResult.order_number} name={form.name} phone={form.phone} compact /></div>}
                 <button onClick={waConfirm} className="w-full flex items-center justify-center gap-2 py-3.5 bg-[#25D366] text-white rounded-2xl font-bold text-sm mb-3 active:scale-[0.97] shadow-lg">
                   <MessageCircle className="h-5 w-5" fill="white" strokeWidth={0} />
                   Hantar Pengesahan via WhatsApp

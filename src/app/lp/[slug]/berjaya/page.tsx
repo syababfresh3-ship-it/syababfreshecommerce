@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import type { Metadata } from 'next'
 import { LpPaymentVerifier } from './lp-payment-verifier'
+import { CodNotice } from '@/components/store/cod-notice'
 
 export const dynamic = 'force-dynamic'
 
@@ -162,6 +163,7 @@ export default async function ThankYouPage({ params, searchParams }: Props) {
                     <span style={{ color: '#9C0F30' }}>RM{Number(order.total).toFixed(2)}</span>
                   </div>
                 </div>
+                {order.payment_method === 'cod' && <div style={{ marginBottom: 16 }}><CodNotice orderNumber={String(order.order_number ?? '')} name={order.name} phone={order.phone} /></div>}
 
                 {/* Next steps */}
                 <div style={{ background: '#f0fdf4', borderRadius: 12, padding: '14px 16px', marginBottom: 16, fontSize: 13, color: '#166534' }}>

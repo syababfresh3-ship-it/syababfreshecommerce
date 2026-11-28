@@ -5,6 +5,7 @@ import { CheckCircle2, FileText, Gift } from 'lucide-react'
 import { LpPaymentVerifier } from '../../lp/[slug]/berjaya/lp-payment-verifier'
 import { PurchaseTracker } from '@/components/analytics/purchase-tracker'
 import { PendingCartClear } from '@/components/store/pending-cart-clear'
+import { CodNotice } from '@/components/store/cod-notice'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Pesanan Berjaya — SyababFresh' }
@@ -105,6 +106,7 @@ export default async function CheckoutBerjayaPage({ searchParams }: Props) {
                     <span>Jumlah</span><span className="text-brand-red-700">RM{Number(order.total).toFixed(2)}</span>
                   </div>
                 </div>
+                {order.payment_method === 'cod' && <div className="mb-4"><CodNotice orderNumber={String(order.order_number ?? '')} name={order.name} phone={order.phone} /></div>}
 
                 <div className="bg-green-50 rounded-xl px-4 py-3.5 mb-4 text-[13px] text-green-800">
                   <p className="font-extrabold mb-1.5">Apa seterusnya?</p>

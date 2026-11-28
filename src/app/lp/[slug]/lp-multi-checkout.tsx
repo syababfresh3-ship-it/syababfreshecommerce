@@ -4,6 +4,7 @@ import { readLpAff } from '@/lib/affiliate-attribution'   // pautan affiliate LP
 import { useState, useEffect, useCallback } from 'react'
 import { lpTrackInitiateCheckout } from '@/lib/lp-tracking'
 import { toast } from 'sonner'
+import { CodNotice } from '@/components/store/cod-notice'
 import { CodOtpBlock } from '@/components/checkout/cod-otp-block'
 import { CheckCircle, MessageCircle, ChevronRight, Lock, Truck, Tag, PackageX } from 'lucide-react'
 import type { Product, ProductVariant } from '@/types'
@@ -291,6 +292,7 @@ export function LpMultiCheckout({ products, stocks, slug, freeMin = 80, pickupEn
             <span style={{ color: cv('--cherry', '#9C0F30') }}>RM{result.total.toFixed(2)}</span>
           </div>
         </div>
+        {result.payment_method === 'cod' && <div style={{ marginBottom: 12 }}><CodNotice orderNumber={result.order_number} name={form.name} phone={form.phone} compact /></div>}
         <button onClick={waConfirm} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 14, background: '#25D366', color: '#fff', border: 'none', borderRadius: 14, fontWeight: 700, fontSize: 15, cursor: 'pointer' }}>
           <MessageCircle style={{ width: 20, height: 20 }} fill="white" strokeWidth={0} />
           Sahkan Pesanan via WhatsApp

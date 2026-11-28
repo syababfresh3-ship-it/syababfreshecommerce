@@ -14,6 +14,7 @@ import { PurchaseTracker } from '@/components/analytics/purchase-tracker'
 import { PendingCartClear } from '@/components/store/pending-cart-clear'
 import { PaymentVerifier } from './payment-verifier'
 import { PushSubscribeButton } from '@/components/store/push-subscribe'
+import { CodNotice } from '@/components/store/cod-notice'
 
 // Bentuk baris order_items — client Supabase tak bertaip (`order` adalah any),
 // jadi taip di sini supaya callback map tak perlu `any` eksplisit.
@@ -260,6 +261,12 @@ export default async function OrderDetailPage({
 
             {/* Sprint 3E: notis menunggu kelulusan — terus di bawah hero */}
             {awaitingApproval && <ApprovalNotice bankTransfer={isBankTransfer} />}
+
+            {/* Notis COD (29 Nov 2026): wajib terima & bayar, cara batal via CS, peringatan janji — pesanan COD yang belum dihantar/selesai */}
+            {order.payment_method === 'cod' && !['delivered', 'cancelled', 'refunded'].includes(String(order.status)) && (() => {
+              const l0 = String(order.delivery_address ?? '').split('\n')[0]; const si = l0.indexOf(' | ')
+              return <div className="px-1"><CodNotice orderNumber={String(order.order_number ?? '')} name={si > 0 ? l0.slice(0, si).trim() : null} phone={si > 0 ? l0.slice(si + 3).trim() : null} /></div>
+            })()}
 
             {/* ── Jemputan notifikasi (halus, bukan popup paksa) ──────
                 Butang opt-in — customer klik sendiri untuk hidupkan. Kalau
@@ -536,6 +543,11 @@ export default async function OrderDetailPage({
 
             {/* Sprint 3E: masih menunggu kelulusan (needs_approval + pending) pada lawatan semula */}
             {awaitingApproval && <ApprovalNotice bankTransfer={isBankTransfer} />}
+
+            {order.payment_method === 'cod' && !['delivered', 'cancelled', 'refunded'].includes(String(order.status)) && (() => {
+              const l0 = String(order.delivery_address ?? '').split('\n')[0]; const si = l0.indexOf(' | ')
+              return <div className="px-1"><CodNotice orderNumber={String(order.order_number ?? '')} name={si > 0 ? l0.slice(0, si).trim() : null} phone={si > 0 ? l0.slice(si + 3).trim() : null} /></div>
+            })()}
 
             {/* Full status timeline */}
             <div className={card}>
