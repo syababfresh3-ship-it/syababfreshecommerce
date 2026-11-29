@@ -1,0 +1,166 @@
+<!doctype html><html lang="ms"><head><meta charset="utf-8"><title>Panduan POS Team Sale</title>
+<style>
+@page { size: A4; margin: 16mm 14mm 16mm 14mm; }
+:root { --ink:#111827; --muted:#6b7280; --line:#e5e7eb; --soft:#f3f4f6; --red:#b91c1c; }
+* { box-sizing: border-box; }
+body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); font-size: 11.5pt; line-height: 1.45; margin:0; }
+h1 { font-size: 24pt; margin: 0 0 4px; letter-spacing:-0.3px; }
+h2 { font-size: 15pt; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1.5px solid var(--ink); break-after: avoid; }
+h3 { font-size: 12.5pt; margin: 14px 0 6px; break-after: avoid; }
+p { margin: 0 0 8px; }
+.sub { color: var(--muted); font-size: 10.5pt; }
+.badge { display:inline-block; border:1px solid var(--ink); border-radius: 999px; padding: 1px 8px; font-size: 9.5pt; font-weight: 700; margin-left:6px; vertical-align: middle; }
+ol, ul { margin: 0 0 8px 20px; padding: 0; }
+li { margin: 0 0 4px; }
+.steps li { margin-bottom: 7px; }
+.fig { break-inside: avoid; margin: 10px 0 14px; }
+.row { display:flex; gap: 14px; align-items: flex-start; break-inside: avoid; }
+.row .col { flex:1; min-width:0; }
+.phone { width: 150px; border: 1px solid var(--line); border-radius: 14px; display:block; }
+.phones { display:flex; gap: 12px; flex-wrap: wrap; align-items:flex-start; }
+.phones figure { margin:0; width:150px; }
+.phones figcaption, figcaption { font-size: 9.5pt; color: var(--muted); margin-top: 4px; line-height:1.3; }
+.wide { width: 100%; border: 1px solid var(--line); border-radius: 8px; display:block; }
+.callout { border-left: 3px solid var(--ink); background: var(--soft); padding: 8px 12px; margin: 10px 0; break-inside: avoid; }
+.warn { border-left-color: var(--red); }
+table { width:100%; border-collapse: collapse; font-size: 10.5pt; margin: 6px 0 10px; break-inside: avoid; }
+th, td { text-align:left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+th { font-size: 9.5pt; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.kbd { font-weight:700; }
+.pb { break-before: page; }
+.foot { color: var(--muted); font-size: 9pt; margin-top: 24px; border-top: 1px solid var(--line); padding-top: 8px; }
+</style></head><body>
+
+<h1>Panduan POS untuk Team Sale</h1>
+<p class="sub">SyababFresh · pos.syababfresh.my · versi 29 Nov 2026 · untuk kaunter dan telefon</p>
+
+<div class="callout">
+<b>Tiga perkara paling penting.</b> (1) Login guna PIN sendiri. (2) Masukkan pelanggan dulu sebelum tekan apa-apa. (3) Pesanan hantar guna butang <span class="kbd">Deliver</span>, bukan Quick Order lagi.
+</div>
+
+<h2>1. Sebelum mula</h2>
+<ul>
+<li><b>Login dengan PIN sendiri.</b> Komisen dikira ikut PIN yang login. Jangan pakai PIN orang lain dan jangan kongsi PIN.</li>
+<li>Kedai mesti dibuka dahulu (tab <span class="kbd">Shift</span> → Open store). Kalau skrin Sell berkunci, minta kaunter buka kedai.</li>
+<li>POS boleh dibuka di telefon melalui pelayar. Paparan telefon ada bar bawah: <b>Ticket</b>, ikon <b>lori</b> (Deliver) dan <b>Pay</b>.</li>
+</ul>
+
+<h2>2. Langkah 1 — Pelanggan dulu</h2>
+<div class="row">
+<div class="col">
+<ol class="steps">
+<li>Tekan <span class="kbd">Customer</span> pada tiket (telefon: buka <b>Ticket</b> dahulu).</li>
+<li>Taip <b>nama</b> dan <b>nombor telefon</b>. Pelanggan yang sudah ada dalam sistem akan muncul di bawah, tekan namanya.</li>
+<li>Semak <b>Owner (commission)</b> dan <b>Sold by</b>. Sold by diisi sendiri: pemilik pelanggan, atau anda kalau pelanggan belum ada pemilik.</li>
+<li>Pelanggan borong: tick <span class="kbd">Wholesale prices</span>. Pelanggan yang sudah ditanda borong dalam CRM akan tertick sendiri.</li>
+<li>Tekan <span class="kbd">Use …</span>.</li>
+</ol>
+<div class="callout warn"><b>Kotak kuning “already has an open order”.</b> Pelanggan itu ada pesanan belum selesai. Jangan buat jualan baru. Kalau dia datang ambil barang, ambil bayaran di <b>Sales › Pickups waiting</b> atau <b>Sales › Deliveries</b>.</div>
+<p class="sub">Pelanggan baharu yang anda masukkan dengan PIN anda akan jadi pelanggan anda secara kekal. Hanya manager boleh tukar pemilik.</p>
+</div>
+<figure style="margin:0;width:150px"><img class="phone" src="v1-customer.png" alt=""><figcaption>Sheet Customer di telefon: nama, telefon, Wholesale prices, pelanggan sedia ada muncul di bawah.</figcaption></figure>
+</div>
+
+<h2>3. Langkah 2 — Pilih barang</h2>
+<div class="row">
+<div class="col">
+<ul>
+<li>Tiket biasa: tekan produk di grid atau imbas barcode.</li>
+<li>Tiket borong: chip <span class="kbd">Wholesale</span> sentiasa ada di barisan kategori. Tekan chip itu (atau tick Wholesale prices dalam Customer). Tiada pelanggan lagi? Sheet Customer terbuka dengan Wholesale prices sudah tertick. Semua barang borong ada di tab itu, dengan saiz karton penuh, contoh <i>1 ctn · 5kg (10 pack x 500g)</i>.</li>
+<li>Barang timbang (kg) tidak boleh dihantar. Untuk Deliver, guna varian berbungkus.</li>
+<li>Barang bertanda <b>Habis</b> tidak muncul di POS. Jangan terima pesanan untuknya.</li>
+</ul>
+</div>
+<figure style="margin:0;width:150px"><img class="phone" src="03-m-wholesale-tab.png" alt=""><figcaption>Tab Wholesale di telefon.</figcaption></figure>
+</div>
+
+<h2>4. Langkah 3 — Tutup jualan: tiga cara</h2>
+<table>
+<tr><th style="width:26%">Keadaan</th><th>Butang</th><th>Apa jadi</th></tr>
+<tr><td>Pelanggan bayar di kaunter sekarang</td><td><span class="kbd">Pay</span> → Cash / DuitNow QR / Card / E-wallet</td><td>Resit dicetak, stok ditolak, selesai.</td></tr>
+<tr><td>Pelanggan datang ambil nanti</td><td><span class="kbd">Pay</span> → Pay at pickup</td><td>Disimpan belum bayar. Kaunter ambil bayaran masa dia ambil (Sales › Pickups waiting).</td></tr>
+<tr><td>Pelanggan ambil barang, bayar kemudian</td><td><span class="kbd">Pay</span> → Credit</td><td>Hutang direkod. Selesaikan di Sales › Credit outstanding.</td></tr>
+<tr><td><b>Pelanggan nak dihantar</b></td><td><span class="kbd">Deliver</span> (ikon lori)</td><td>Jadi pesanan hantar. Masuk sistem admin untuk packing dan kurier.</td></tr>
+</table>
+
+<h3>Deliver, langkah demi langkah</h3>
+<div class="row">
+<div class="col">
+<ol class="steps">
+<li>Tekan <span class="kbd">Deliver</span>. Nama dan telefon pelanggan terisi sendiri.</li>
+<li>Taip <b>alamat penuh</b> dan <b>poskod</b>. Kos penghantaran dikira sendiri dan jumlah dikemas kini.</li>
+<li>Pilih cara bayar:
+ <ul>
+ <li><b>Bank transfer</b>: disimpan belum bayar. Hantar butiran bank kepada pelanggan di langkah seterusnya.</li>
+ <li><b>COD</b>: pelanggan bayar kepada rider.</li>
+ <li><b>Paid now</b>: pelanggan bayar di kaunter sekarang (tunai, QR, kad, e-wallet). Terus paid.</li>
+ </ul></li>
+<li>Tekan <span class="kbd">Save order</span>.</li>
+</ol>
+</div>
+<figure style="margin:0;width:150px"><img class="phone" src="04-m-deliver-form.png" alt=""><figcaption>Borang Deliver: alamat, poskod, kos hantar auto, tiga cara bayar.</figcaption></figure>
+</div>
+
+<h2>5. Langkah 4 — Selepas pesanan hantar disimpan</h2>
+<ol class="steps">
+<li>Tekan <span class="kbd">Send invoice + bank details + pay link</span>. WhatsApp terbuka di telefon anda dengan mesej siap: invois, akaun Maybank, DuitNow QR dan pautan bayar online. Semak, kemudian hantar.</li>
+<li>COD atau sudah bayar: tekan <span class="kbd">Send confirmation + invoice</span>.</li>
+<li>Bila slip bank sampai: <b>Sales › Deliveries</b> → tekan pesanan → masukkan rujukan slip → <span class="kbd">Mark paid — slip received</span>.</li>
+<li>Bayaran melalui pautan online tanda sendiri. Tak perlu Mark paid.</li>
+<li>Tekan <span class="kbd">New sale</span> untuk pelanggan seterusnya.</li>
+</ol>
+<div class="callout warn"><b>Jangan tekan Mark paid sebelum nampak slip atau notifikasi bank.</b> Pesanan yang ditanda paid akan dibungkus dan dihantar.</div>
+<div class="phones" style="margin-top:12px">
+<figure><img class="phone" src="05-m-deliver-done-top.png" alt=""><figcaption>Skrin siap: nombor pesanan, status, barang.</figcaption></figure>
+<figure><img class="phone" src="06-m-deliver-done-bottom.png" alt=""><figcaption>Butang WhatsApp dan pautan.</figcaption></figure>
+<figure><img class="phone" src="07-m-deliveries-sheet-markpaid.png" alt=""><figcaption>Sales › Deliveries: Mark paid bila slip sampai.</figcaption></figure>
+</div>
+
+<h2>6. Borong: harga, diskaun, mata</h2>
+<div class="row">
+<div class="col">
+<ul>
+<li>Harga borong adalah <b>harga tetap sekarton</b>. Senarai penuh ada dalam grup WhatsApp <b>Wholesale PRICE</b>, dan setiap perubahan harga atau stok masuk grup itu secara automatik.</li>
+<li>Kurma: harga promo tier 3–9 karton (Ajwa A ikut tier 10+) sehingga <b>10 Dis 2026</b>. Selepas itu harga asas kembali sendiri.</li>
+<li>Diskaun boleh diberi <b>sehingga RM5 sekarton</b> tanpa PIN manager: tekan baris barang → <span class="kbd">Line discount</span>. Lebih daripada itu perlu manager.</li>
+<li><b>Tiket borong tiada mata loyalty.</b> Jangan janji mata kepada pelanggan borong.</li>
+<li>Promo code dan mata loyalty hanya untuk jualan kaunter, bukan pesanan hantar.</li>
+</ul>
+</div>
+<figure style="margin:0;width:150px"><img class="phone" src="08-m-line-discount.png" alt=""><figcaption>Line discount pada baris barang.</figcaption></figure>
+</div>
+
+<h2>7. Komisen: macam mana dikira</h2>
+<ul>
+<li>Hanya jualan yang <b>sudah dibayar</b> dikira.</li>
+<li>Jualan kaunter dikreditkan kepada <b>Sold by</b> pada tiket.</li>
+<li>Pesanan hantar dan online dikreditkan kepada <b>Owner</b> pelanggan.</li>
+<li>Jualan tanpa PIN atau tanpa pelanggan masuk “Unassigned”. Tiada siapa dapat.</li>
+<li>Laporan: Admin › POS, kad <b>Sales team</b>. Pecahan borong dan runcit ada di situ.</li>
+</ul>
+
+<h2>8. Pantang larang</h2>
+<table>
+<tr><th style="width:50%">Buat</th><th>Jangan</th></tr>
+<tr><td>Login PIN sendiri setiap kali.</td><td>Guna PIN rakan atau biarkan orang lain guna PIN anda.</td></tr>
+<tr><td>Masukkan pelanggan (nama + telefon) sebelum tambah barang.</td><td>Jual tanpa pelanggan untuk pesanan borong atau hantar.</td></tr>
+<tr><td>Semak kotak kuning pesanan terbuka, ambil bayaran pada pesanan sedia ada.</td><td>Key in pesanan yang sama dua kali, atau di POS dan Quick Order serentak.</td></tr>
+<tr><td>Guna Deliver untuk pesanan hantar.</td><td>Guna Pay at pickup untuk pesanan yang sebenarnya perlu dihantar.</td></tr>
+<tr><td>Hantar invois dan butiran bank melalui butang WhatsApp.</td><td>Taip nombor akaun sendiri atau janji harga lain dari sistem.</td></tr>
+<tr><td>Mark paid hanya selepas nampak slip atau notifikasi bank.</td><td>Mark paid ikut cakap pelanggan.</td></tr>
+<tr><td>Diskaun borong dalam had RM5 sekarton.</td><td>Ubah harga unit sendiri. Hanya manager boleh.</td></tr>
+<tr><td>Beritahu kaunter bila barang borong habis supaya ditanda Habis.</td><td>Terima pesanan untuk barang yang sudah ditanda Habis.</td></tr>
+<tr><td>Tekan New sale selepas setiap pelanggan.</td><td>Sambung tiket pelanggan lama untuk pelanggan baharu.</td></tr>
+</table>
+
+<h2>9. Soalan lazim</h2>
+<p><b>Pelanggan bayar online tapi masih “Unpaid”?</b> Tunggu beberapa minit. Kalau masih tidak berubah, hubungi admin dengan nombor pesanan. Jangan Mark paid sendiri.</p>
+<p><b>Bank pelanggan down masa FPX?</b> Minta cuba bank lain, DuitNow QR, atau pindahan bank ikut invois. Pesanan kekal terbuka.</p>
+<p><b>Salah pelanggan atau salah barang selepas simpan?</b> Beritahu admin untuk batalkan di Admin › Orders. Jangan buat pesanan kedua tanpa batalkan yang pertama.</p>
+<p><b>Nak tengok semula barang yang dipesan?</b> Sales › Deliveries → tekan pesanan. Senarai barang, alamat dan nota ada di situ.</p>
+
+<h2>10. Video</h2>
+<p>Dua video pendek paparan telefon, dalam folder yang sama dengan PDF ini: <b>pos-team-sale-video-mobile.mp4</b> (30 saat: pelanggan → Wholesale → Deliver → hantar invois) dan <b>pos-team-sale-video-markpaid.mp4</b> (8 saat: Sales › Deliveries → Mark paid).</p>
+
+<p class="foot">Soalan: hubungi admin. Dokumen ini dijana dari sistem pada 29 Nov 2026; skrin mungkin sedikit berbeza selepas kemas kini.</p>
+</body></html>
