@@ -35,7 +35,7 @@ type Sheet =
   | null
   | { type: 'weight'; item: PosCatalogItem }
   | { type: 'line'; line: PosTicketLine }
-  | { type: 'discount' } | { type: 'customer' } | { type: 'held' } | { type: 'custom' } | { type: 'ticket' } | { type: 'pin' } | { type: 'points' }
+  | { type: 'discount' } | { type: 'customer'; borong?: boolean } | { type: 'held' } | { type: 'custom' } | { type: 'ticket' } | { type: 'pin' } | { type: 'points' }
   | { type: 'variants'; group: PosProductGroup }
   | { type: 'camera' }
 
@@ -168,7 +168,8 @@ export function SellClient() {
           <button type="button" onClick={() => setSheet({ type: 'camera' })} aria-label="Scan barcode with camera" className="h-12 w-12 grid place-items-center rounded-2xl bg-white border border-gray-200 text-gray-700"><ScanLine className="h-5 w-5" /></button>
           <button type="button" onClick={() => refresh(true)} aria-label="Refresh catalog" className="h-12 w-12 grid place-items-center rounded-2xl bg-white border border-gray-200 text-gray-600"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
         </div>
-        {catalog && !query && <CategoryChips catalog={catalog} value={catShown} onChange={setCat} wholesaleMode={wholesaleActive} />}
+        {catalog && !query && <CategoryChips catalog={catalog} value={catShown} onChange={setCat} wholesaleMode={wholesaleActive} wholesaleAvailable={!!settings?.wholesalePriceListId}
+          onWholesaleOn={() => { if (ticket.customer) { ticket.setWholesale(true); toast.message('Wholesale prices on for this ticket') } else setSheet({ type: 'customer', borong: true }) }} />}
         <div className="flex-1 min-h-0 overflow-y-auto -mx-1 px-1">
           {!catalog && loading && <p className="text-center text-[13px] text-gray-400 py-12">Loading catalog…</p>}
           {!catalog && error && <p className="text-center text-[13px] text-red-600 py-12">{error}</p>}
@@ -209,7 +210,7 @@ export function SellClient() {
         {sheet?.type === 'line' && <LineSheet line={ticket.lines.find(l => l.lineId === sheet.line.lineId) ?? sheet.line} onClose={() => setSheet(null)} />}
       </PosSheet>
       <PosSheet open={sheet?.type === 'discount'} onClose={() => setSheet(null)} title="Ticket discount"><DiscountSheet onClose={() => setSheet(null)} /></PosSheet>
-      <PosSheet open={sheet?.type === 'customer'} onClose={() => setSheet(null)} title="Customer"><CustomerSheet onClose={() => setSheet(null)} /></PosSheet>
+      <PosSheet open={sheet?.type === 'customer'} onClose={() => setSheet(null)} title="Customer"><CustomerSheet onClose={() => setSheet(null)} initialBorong={sheet?.type === 'customer' ? sheet.borong : undefined} /></PosSheet>
       <PosSheet open={sheet?.type === 'points'} onClose={() => setSheet(null)} title="Redeem points"><PointsSheet onClose={() => setSheet(null)} /></PosSheet>
       <PosSheet open={sheet?.type === 'held'} onClose={() => setSheet(null)} title="Held tickets"><HeldSheet onClose={() => setSheet(null)} /></PosSheet>
       <PosSheet open={sheet?.type === 'custom'} onClose={() => setSheet(null)} title="Other item"><CustomItemSheet onClose={() => setSheet(null)} /></PosSheet>

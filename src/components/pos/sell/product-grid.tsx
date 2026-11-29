@@ -31,9 +31,9 @@ export interface PosProductGroup {
   stockZero: boolean
 }
 
-export function CategoryChips({ catalog, value, onChange, wholesaleMode = false }: { catalog: PosCatalog; value: string; onChange: (v: string) => void; wholesaleMode?: boolean }) {
+export function CategoryChips({ catalog, value, onChange, wholesaleMode = false, wholesaleAvailable = false, onWholesaleOn }: { catalog: PosCatalog; value: string; onChange: (v: string) => void; wholesaleMode?: boolean; wholesaleAvailable?: boolean; onWholesaleOn?: () => void }) {
   const hasQuick = catalog.items.some(i => i.isQuickKey)
-  const hasWholesale = wholesaleMode && catalog.items.some(i => i.wholesale)
+  const hasWholesale = wholesaleMode ? catalog.items.some(i => i.wholesale) : wholesaleAvailable   // mod mati: chip kekal (tekan → hidupkan mod)
   const chips = [{ id: CAT_ALL, name: 'All' }, ...catalog.categories.map(c => ({ id: c.id, name: c.name }))]
   const activeRef = useRef<HTMLButtonElement>(null)
   useEffect(() => { activeRef.current?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }) }, [value])
@@ -41,7 +41,7 @@ export function CategoryChips({ catalog, value, onChange, wholesaleMode = false 
   return (
     <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1">
       {hasWholesale && (
-        <button type="button" onClick={() => onChange(CAT_WHOLESALE)} ref={value === CAT_WHOLESALE ? activeRef : undefined} className={cls(value === CAT_WHOLESALE)}>
+        <button type="button" onClick={() => (wholesaleMode ? onChange(CAT_WHOLESALE) : onWholesaleOn?.())} ref={value === CAT_WHOLESALE ? activeRef : undefined} title={wholesaleMode ? undefined : 'Tap to switch this ticket to wholesale prices'} className={`${cls(value === CAT_WHOLESALE)} ${wholesaleMode ? '' : 'border-dashed'}`}>
           <Store className="h-3.5 w-3.5" />Wholesale
         </button>
       )}
