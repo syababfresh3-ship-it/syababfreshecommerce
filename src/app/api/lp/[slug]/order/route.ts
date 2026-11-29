@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getCodOtpConfig, isCodVerified } from '@/lib/cod-otp'
+import { isCodBlocked, COD_BLOCKED_MSG } from '@/lib/cod-block'
 import { normalizePhone } from '@/lib/phone'
 import { deductLpOrderStock } from '@/lib/stock'
 import { createClient } from '@/lib/supabase/server'
@@ -113,6 +114,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     return NextResponse.json({ error: 'Terlalu banyak item' }, { status: 400 })
   if (!VALID_PAYMENT.includes(payment_method))
     return NextResponse.json({ error: 'Kaedah bayaran tidak sah' }, { status: 400 })
+  // Senarai sekat COD (174): nombor/alamat yang pernah menolak COD → 403 (sebelum OTP)
+  if (payment_method === 'cod') {
+    const blk = await isCodBlocked(createAdminClient(), { phone: String(phone ?? ''), address: typeof address === 'string' ? address : null, postcode: typeof postcode === 'string' ? postcode : null })
+    if (blk.blocked) return NextResponse.json({ error: COD_BLOCKED_MSG, code: 'COD_BLOCKED' }, { status: 403 })
+  }
+
   // OTP COD untuk LP (migration 173, suis cod_otp_lp_enabled): nombor mesti sudah disahkan
   if (payment_method === 'cod') {
     const codAdmin = createAdminClient()

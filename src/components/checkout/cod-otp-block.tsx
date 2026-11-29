@@ -15,6 +15,7 @@ export function CodOtpBlock({ phone, onStatus, scope = 'store' }: { phone: strin
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [cooldown, setCooldown] = useState(0)
+  const [blocked, setBlocked] = useState(false)   // senarai sekat COD (174)
   const validPhone = isValidPhone(phone)
   const lastChecked = useRef('')
 
@@ -28,8 +29,8 @@ export function CodOtpBlock({ phone, onStatus, scope = 'store' }: { phone: strin
         const res = await fetch(`/api/checkout/cod-otp?phone=${encodeURIComponent(phone)}&scope=${scope}`)
         const j = await res.json().catch(() => ({}))
         lastChecked.current = key
-        setEnabled(!!j.enabled); setVerified(!!j.verified); setSent(false); setCode('')
-        onStatus(!!j.enabled, !!j.verified)
+        setEnabled(!!j.enabled); setVerified(!!j.verified); setBlocked(!!j.blocked); setSent(false); setCode('')
+        onStatus(!!j.enabled || !!j.blocked, !!j.verified && !j.blocked)
       } catch { /* abaikan — server tetap kuat kuasa */ }
     }, 400)
     return () => clearTimeout(t)
@@ -41,6 +42,14 @@ export function CodOtpBlock({ phone, onStatus, scope = 'store' }: { phone: strin
     return () => clearTimeout(t)
   }, [cooldown])
 
+  if (blocked) {
+    return (
+      <div className="mt-2 rounded-xl border border-red-200 bg-red-50 p-3 text-[12px] text-red-900">
+        <p className="font-bold">Bayar Semasa Terima tidak tersedia untuk nombor ini.</p>
+        <p className="mt-1">Pesanan COD sebelum ini tidak diterima semasa penghantaran. Sila pilih bayaran online, atau hubungi kami jika ini satu kesilapan.</p>
+      </div>
+    )
+  }
   if (enabled === false || enabled === null) return null
 
   const send = async () => {
@@ -48,6 +57,7 @@ export function CodOtpBlock({ phone, onStatus, scope = 'store' }: { phone: strin
     try {
       const res = await fetch('/api/checkout/cod-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, scope }) })
       const j = await res.json().catch(() => ({}))
+      if (res.status === 403 && j.code === 'COD_BLOCKED') { setBlocked(true); onStatus(true, false); return }
       if (!res.ok) { toast.error(j.error ?? 'Gagal hantar kod'); return }
       if (j.verified) { setVerified(true); onStatus(true, true); return }
       setSent(true); setCooldown(60); toast.success('Kod dihantar ke WhatsApp anda')

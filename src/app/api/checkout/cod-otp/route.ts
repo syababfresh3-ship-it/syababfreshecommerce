@@ -7,6 +7,7 @@ import { normalizePhone, isValidPhone } from '@/lib/phone'
 import { checkRateLimit, issueOtp } from '@/lib/support/otp'
 import { rateLimitDb, clientIp } from '@/lib/rate-limit-db'
 import { getCodOtpConfig, isCodVerified, sendCodOtp, codOtpOn, type CodOtpScope } from '@/lib/cod-otp'
+import { isCodBlocked, COD_BLOCKED_MSG } from '@/lib/cod-block'
 const scopeOf = (v: string | null): CodOtpScope => (v === 'lp' ? 'lp' : 'store')
 
 // OTP COD (migration 173). GET ?phone= → { enabled, verified } (UI tahu perlu sahkan atau tidak).
@@ -18,8 +19,8 @@ export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams
   const on = codOtpOn(cfg, scopeOf(sp.get('scope')))
   const phone = normalizePhone(sp.get('phone'))
-  const verified = on && phone ? await isCodVerified(admin, phone, cfg) : false
-  return NextResponse.json({ enabled: on, verified })
+  const [verified, blk] = await Promise.all([on && phone ? isCodVerified(admin, phone, cfg) : Promise.resolve(false), phone ? isCodBlocked(admin, { phone }) : Promise.resolve({ blocked: false })])
+  return NextResponse.json({ enabled: on, verified, blocked: blk.blocked })
 }
 
 export async function POST(req: Request) {
@@ -31,6 +32,7 @@ export async function POST(req: Request) {
   if (!isValidPhone(raw)) return NextResponse.json({ error: 'Nombor telefon Malaysia tidak sah' }, { status: 400 })
   const phone = normalizePhone(raw)!
   const admin = createAdminClient()
+  if ((await isCodBlocked(admin, { phone })).blocked) return NextResponse.json({ error: COD_BLOCKED_MSG, code: 'COD_BLOCKED', blocked: true }, { status: 403 })
   const cfg = await getCodOtpConfig(admin)
   if (!codOtpOn(cfg, scopeOf(typeof body.scope === 'string' ? body.scope : null))) return NextResponse.json({ enabled: false, verified: true })
   if (await isCodVerified(admin, phone, cfg)) return NextResponse.json({ enabled: true, verified: true })

@@ -4,6 +4,7 @@ import { createAdminClient as createClient } from '@/lib/supabase/admin'
 import { notFound } from 'next/navigation'
 import { OrderStatusUpdater } from './order-status-updater'
 import { PaymentToggle } from './payment-toggle'
+import { CodBlockButton } from '@/components/admin/cod-block-button'
 import { RefundButton } from './refund-button'
 import { ShipmentPanel } from './shipment-panel'
 import { ReceiptActions } from '../receipt-actions'
@@ -137,6 +138,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               </div>
             )}
           </dl>
+          {/* Senarai sekat COD (174): pesanan COD yang ditolak semasa hantar → sekat nombor + alamat */}
+          {order.payment_method === 'cod' && (() => {
+            const l0 = String(order.delivery_address ?? '').split('\n')[0]; const si = l0.indexOf(' | ')
+            return <div className="mt-3"><CodBlockButton phone={order.profiles?.phone ?? (si > 0 ? l0.slice(si + 3).trim() : null)} address={order.delivery_address ?? null} postcode={order.postcode ?? null} orderRef={order.order_number ?? null} /></div>
+          })()}
         </div>
       </div>
 

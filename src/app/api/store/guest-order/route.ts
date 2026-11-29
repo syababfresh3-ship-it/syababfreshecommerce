@@ -13,6 +13,7 @@ import { countGuestPromoUses } from '@/lib/promo-usage'
 import { stampAffiliateAttributions, type AffLine } from '@/lib/affiliate-stamp'
 import { NextResponse } from 'next/server'
 import { getCodOtpConfig, isCodVerified } from '@/lib/cod-otp'
+import { isCodBlocked, COD_BLOCKED_MSG } from '@/lib/cod-block'
 import { normalizePhone } from '@/lib/phone'
 
 // Guest checkout STOREFRONT — tanpa login. Disimpan dalam lp_guest_orders
@@ -81,6 +82,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Terlalu banyak item' }, { status: 400 })
   if (!VALID_PAYMENT.includes(payment_method))
     return NextResponse.json({ error: 'Kaedah bayaran tidak sah' }, { status: 400 })
+  // Senarai sekat COD (174): nombor/alamat yang pernah menolak COD → 403 (sebelum OTP)
+  if (payment_method === 'cod') {
+    const blk = await isCodBlocked(createAdminClient(), { phone: String(phone ?? ''), address: typeof address === 'string' ? address : null, postcode: typeof postcode === 'string' ? postcode : null })
+    if (blk.blocked) return NextResponse.json({ error: COD_BLOCKED_MSG, code: 'COD_BLOCKED' }, { status: 403 })
+  }
+
   // OTP COD (migration 173): nombor mesti sudah disahkan bila ciri hidup
   if (payment_method === 'cod') {
     const codAdmin = createAdminClient()

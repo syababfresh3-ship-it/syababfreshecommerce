@@ -10,6 +10,7 @@ import { evaluatePromo } from '@/lib/promo-rules'
 import { stampAffiliateAttributions, type AffLine } from '@/lib/affiliate-stamp'
 import { queueOpsAlert, opsCodText } from '@/lib/ops-alerts'
 import { getCodOtpConfig, isCodVerified } from '@/lib/cod-otp'
+import { isCodBlocked, COD_BLOCKED_MSG } from '@/lib/cod-block'
 import { normalizePhone } from '@/lib/phone'
 
 interface CartItem {
@@ -55,6 +56,12 @@ export async function POST(request: Request) {
   if (!payment_method || typeof payment_method !== 'string') return NextResponse.json({ error: 'Kaedah bayaran diperlukan' }, { status: 400 })
   const VALID_PAYMENT_METHODS = ['fpx', 'fpx_b2b', 'card', 'duitnow', 'shopee_pay', 'ewallet', 'cod', 'bank_transfer']
   if (!VALID_PAYMENT_METHODS.includes(payment_method)) return NextResponse.json({ error: 'Kaedah bayaran tidak sah' }, { status: 400 })
+  // Senarai sekat COD (174): nombor/alamat yang pernah menolak COD → 403 (sebelum OTP)
+  if (payment_method === 'cod') {
+    const blk = await isCodBlocked(createAdminClient(), { phone: (() => { const l0 = String(delivery_address).split('\n')[0]; const si = l0.indexOf(' | '); return si > 0 ? l0.substring(si + 3).trim() : '' })(), address: String(delivery_address), postcode: typeof postcode === 'string' ? postcode : null })
+    if (blk.blocked) return NextResponse.json({ error: COD_BLOCKED_MSG, code: 'COD_BLOCKED' }, { status: 403 })
+  }
+
   // OTP COD (migration 173): bila ciri hidup, nombor WhatsApp pesanan COD mesti sudah disahkan (cod_verified_phones)
   if (payment_method === 'cod') {
     const codAdmin = createAdminClient()

@@ -11,6 +11,7 @@ import { ReceiptActions } from '../../receipt-actions'
 import { ResellerInvoiceActions } from './reseller-invoice-actions'
 import { ResellerDeliveryEdit } from './reseller-delivery-edit'
 import { PaymentDropdown } from '../../order-dropdowns'
+import { CodBlockButton } from '@/components/admin/cod-block-button'
 
 const statusCls: Record<string, string> = {
   pending:    'bg-yellow-50 text-yellow-700 border-yellow-200',
@@ -111,6 +112,7 @@ export default async function LpOrderDetailPage({ params }: { params: Promise<{ 
           {/* Payment Details */}
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
             <h2 className="font-semibold text-gray-900 mb-3">Payment Details</h2>
+            {order.payment_method === 'cod' && <div className="mb-3"><CodBlockButton phone={order.phone ?? null} address={order.address ?? null} postcode={(order as { postcode?: string | null }).postcode ?? null} orderRef={order.order_number ?? null} /></div>}
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-gray-500">Method</span>
