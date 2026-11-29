@@ -18,7 +18,7 @@ export async function GET() {
   const regsFull = await sb.from('pos_registers').select('id, code, name, location, outlet_id, outlet:pos_outlets!outlet_id(code, name, type)').eq('is_active', true).order('code')
   const [regs, cashiers, settingsMap] = await Promise.all([
     regsFull.error ? sb.from('pos_registers').select('id, code, name, location').eq('is_active', true).order('code') : Promise.resolve(regsFull),
-    sb.from('pos_cashiers').select('id, name, role').eq('is_active', true).order('name'),
+    sb.from('pos_cashiers').select('id, name, role, is_sales, profile_id').eq('is_active', true).order('name').then(r => r.error?.code === '42703' ? sb.from('pos_cashiers').select('id, name, role').eq('is_active', true).order('name') : r),   // 175: is_sales/profile_id
     getAppSettings(),
   ])
   const migrationOk = !(regs.error && MISSING_TABLE.has(regs.error.code ?? ''))

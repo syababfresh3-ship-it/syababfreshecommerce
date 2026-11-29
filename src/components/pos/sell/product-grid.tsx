@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef } from 'react'
-import { LayoutGrid, Scale, Star, ChevronRight } from 'lucide-react'
+import { LayoutGrid, Scale, Star, ChevronRight, Store } from 'lucide-react'
 import { searchItems } from '@/lib/search'
 import { rm } from '@/lib/pos/money'
 import type { PosCatalog, PosCatalogItem } from '@/lib/pos/types'
@@ -18,6 +18,7 @@ import type { PosCatalog, PosCatalogItem } from '@/lib/pos/types'
 export const CAT_QUICK = 'quick'
 export const CAT_ALL = 'all'
 export const CAT_BROWSE = 'categories'
+export const CAT_WHOLESALE = 'wholesale'   // tab maya (bukan kategori DB): item borong — tiket Wholesale sahaja
 
 export interface PosProductGroup {
   productId: string
@@ -30,14 +31,20 @@ export interface PosProductGroup {
   stockZero: boolean
 }
 
-export function CategoryChips({ catalog, value, onChange }: { catalog: PosCatalog; value: string; onChange: (v: string) => void }) {
+export function CategoryChips({ catalog, value, onChange, wholesaleMode = false }: { catalog: PosCatalog; value: string; onChange: (v: string) => void; wholesaleMode?: boolean }) {
   const hasQuick = catalog.items.some(i => i.isQuickKey)
+  const hasWholesale = wholesaleMode && catalog.items.some(i => i.wholesale)
   const chips = [{ id: CAT_ALL, name: 'All' }, ...catalog.categories.map(c => ({ id: c.id, name: c.name }))]
   const activeRef = useRef<HTMLButtonElement>(null)
   useEffect(() => { activeRef.current?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }) }, [value])
   const cls = (active: boolean) => `shrink-0 inline-flex items-center gap-1 h-10 px-3.5 rounded-full text-[13px] font-bold border ${active ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200'}`
   return (
     <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1">
+      {hasWholesale && (
+        <button type="button" onClick={() => onChange(CAT_WHOLESALE)} ref={value === CAT_WHOLESALE ? activeRef : undefined} className={cls(value === CAT_WHOLESALE)}>
+          <Store className="h-3.5 w-3.5" />Wholesale
+        </button>
+      )}
       {hasQuick && (
         <button type="button" onClick={() => onChange(CAT_QUICK)} ref={value === CAT_QUICK ? activeRef : undefined} className={cls(value === CAT_QUICK)}>
           <Star className="h-3.5 w-3.5" />Favourites
@@ -54,16 +61,18 @@ export function CategoryChips({ catalog, value, onChange }: { catalog: PosCatalo
 }
 
 /** Paparan tab Kategori — jubin semua kategori + bilangan produk dalam kawasan grid; ketuk → tab kategori itu. */
-export function CategoryGrid({ catalog, value, onPick }: { catalog: PosCatalog; value: string; onPick: (v: string) => void }) {
+export function CategoryGrid({ catalog, value, onPick, wholesaleMode = false }: { catalog: PosCatalog; value: string; onPick: (v: string) => void; wholesaleMode?: boolean }) {
   const counts = useMemo(() => {
     const m = new Map<string, Set<string>>()
     for (const it of catalog.items) if (it.categoryId) { if (!m.has(it.categoryId)) m.set(it.categoryId, new Set()); m.get(it.categoryId)!.add(it.productId) }
     return m
   }, [catalog])
   const quick = catalog.items.filter(i => i.isQuickKey).length
+  const wholesale = wholesaleMode ? new Set(catalog.items.filter(i => i.wholesale).map(i => i.productId)).size : 0
   const totalProducts = new Set(catalog.items.map(i => i.productId)).size
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
+      {wholesale > 0 && <CatTile id={CAT_WHOLESALE} name="Wholesale" count={wholesale} unit="products" icon={<Store className="h-3.5 w-3.5" />} active={value === CAT_WHOLESALE} onPick={onPick} />}
       {quick > 0 && <CatTile id={CAT_QUICK} name="Favourites" count={quick} unit="items" icon={<Star className="h-3.5 w-3.5" />} active={value === CAT_QUICK} onPick={onPick} />}
       <CatTile id={CAT_ALL} name="All" count={totalProducts} unit="products" active={value === CAT_ALL} onPick={onPick} />
       {catalog.categories.map(c => <CatTile key={c.id} id={c.id} name={c.name} count={counts.get(c.id)?.size ?? 0} unit="products" active={value === c.id} onPick={onPick} />)}
@@ -90,6 +99,7 @@ export function filterCatalog(catalog: PosCatalog, query: string, categoryId: st
   }
   if (categoryId === CAT_QUICK) return catalog.items.filter(i => i.isQuickKey).sort((a, b) => a.quickKeyOrder - b.quickKeyOrder || a.name.localeCompare(b.name))
   if (categoryId === CAT_ALL) return catalog.items
+  if (categoryId === CAT_WHOLESALE) return catalog.items.filter(i => i.wholesale)
   return catalog.items.filter(i => i.categoryId === categoryId)
 }
 

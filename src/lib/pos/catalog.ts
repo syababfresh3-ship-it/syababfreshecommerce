@@ -30,7 +30,7 @@ interface SettingRow {
 }
 interface VariantRow { id: string; name: string; price: number | string; stock: number | null; sku: string | null; is_active: boolean | null; sort_order: number | null; deleted_at?: string | null }
 interface ProductRow {
-  id: string; name: string; price: number | string; unit: string | null; image_url: string | null; category_id: string | null
+  id: string; name: string; slug?: string | null; price: number | string; unit: string | null; image_url: string | null; category_id: string | null
   is_active: boolean; sort_order: number | null; updated_at: string | null; product_variants: VariantRow[] | null
 }
 
@@ -72,7 +72,7 @@ export async function buildPosCatalog(sb: SB, opts: { registerId?: string | null
   const [{ data: cats }, { data: prods, error: pErr }, settingsRes, posSettingsRes, priceList] = await Promise.all([
     sb.from('categories').select('id, name, sort_order').eq('is_active', true).order('sort_order'),
     sb.from('products')
-      .select('id, name, price, unit, image_url, category_id, is_active, sort_order, updated_at, product_variants(id, name, price, stock, sku, is_active, sort_order, deleted_at)')
+      .select('id, name, slug, price, unit, image_url, category_id, is_active, sort_order, updated_at, product_variants(id, name, price, stock, sku, is_active, sort_order, deleted_at)')
       .eq('is_active', true)
       .order('sort_order'),
     sb.from('pos_product_settings').select('*'),
@@ -91,6 +91,10 @@ export async function buildPosCatalog(sb: SB, opts: { registerId?: string | null
   const settingKey = (pid: string, vid: string | null) => `${pid}:${vid ?? ''}`
   const settingMap = new Map(settings.map(s => [settingKey(s.product_id, s.variant_id), s]))
 
+  // Tab Wholesale (29 Nov 2026): item dikira borong bila (a) ada harga dalam senarai Borong yang diminta secara eksplisit
+  // (tiket Wholesale — bukan senarai promo register), (b) varian karton (ctn/karton/carton), atau (c) produk *-borong.
+  const wholesaleList = !!opts.priceListId && priceList?.id === opts.priceListId
+  const CARTON_RE = /\b(ctn|karton|carton)\b/i
   const items: PosCatalogItem[] = []
   let maxUpdated = ''
   for (const p of (prods ?? []) as ProductRow[]) {
@@ -102,6 +106,9 @@ export async function buildPosCatalog(sb: SB, opts: { registerId?: string | null
       .filter(v => v.is_active !== false && !v.deleted_at)
       .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || n(a.price) - n(b.price))
     const base = { productId: p.id, categoryId: cat?.id ?? null, categoryName: cat?.name ?? null, imageUrl: p.image_url }
+    const borongProduct = /-borong$/i.test(p.slug ?? '') || /\bborong\b/i.test(p.name)
+    // Produk borong (*-borong, tersembunyi dari kedai) HANYA pada tiket Wholesale — kaunter runcit tak nampak harga borong (29 Nov)
+    if (borongProduct && !wholesaleList) continue
 
     if (variants.length > 0) {
       for (const v of variants) {
@@ -114,8 +121,9 @@ export async function buildPosCatalog(sb: SB, opts: { registerId?: string | null
           price: listPrice(p.id, v.id) ?? (s?.pos_price != null ? n(s.pos_price) : storePrice), storePrice,
           unit: 'pcs', sellByWeight: false,
           sku: v.sku ?? null, barcode: s?.barcode ?? null,
-          stock: typeof v.stock === 'number' ? v.stock : null,
+          stock: borongProduct ? null : (typeof v.stock === 'number' ? v.stock : null),   // karton borong: stok tak dijejak (lajur NOT NULL = 0 → jangan pudar)
           isQuickKey: !!s?.is_quick_key, quickKeyOrder: s?.quick_key_order ?? 0,
+          wholesale: (wholesaleList && listPrice(p.id, v.id) != null) || CARTON_RE.test(v.name ?? '') || borongProduct,
         })
       }
     } else {
@@ -131,6 +139,7 @@ export async function buildPosCatalog(sb: SB, opts: { registerId?: string | null
         sku: null, barcode: productSetting?.sell_by_weight ? null : (productSetting?.barcode ?? null),
         stock: null,
         isQuickKey: !!productSetting?.is_quick_key, quickKeyOrder: productSetting?.quick_key_order ?? 0,
+        wholesale: (wholesaleList && listPrice(p.id, null) != null) || borongProduct,
       })
     }
 
@@ -150,6 +159,7 @@ export async function buildPosCatalog(sb: SB, opts: { registerId?: string | null
         stock: null,
         // Kekunci pantas hanya bila pemilik tanda produk ini ikut berat secara eksplisit (bukan global)
         isQuickKey: !!productSetting?.sell_by_weight && !!productSetting.is_quick_key, quickKeyOrder: productSetting?.quick_key_order ?? 0,
+        wholesale: false,   // item timbang bukan borong
       })
     }
   }

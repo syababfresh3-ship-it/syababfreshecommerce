@@ -160,14 +160,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   if (lp) {
     const slug = Array.isArray(lp.landing_pages) ? (lp.landing_pages[0] as any)?.slug : (lp.landing_pages as any)?.slug
-    if (lp.payment_status === 'paid')
-      return NextResponse.redirect(`${appUrl}/lp/${slug}/berjaya?pesanan=${lp.order_number}`, 302)
+    // Pesanan tanpa LP (page_id null: POS Deliver / Quick Order / CRM) → halaman invois awam, bukan /lp/undefined (29 Nov 2026)
+    const back = slug
+      ? { ok: `${appUrl}/lp/${slug}/berjaya?pesanan=${lp.order_number}`, failed: `${appUrl}/lp/${slug}?bayar=gagal`, cancel: `${appUrl}/lp/${slug}`, paid: `${appUrl}/lp/${slug}/berjaya?pesanan=${lp.order_number}` }
+      : { ok: `${appUrl}/invois/${lp.id}?bayar=berjaya`, failed: `${appUrl}/invois/${lp.id}?bayar=gagal`, cancel: `${appUrl}/invois/${lp.id}`, paid: `${appUrl}/invois/${lp.id}` }
+    if (lp.payment_status === 'paid') return NextResponse.redirect(back.paid, 302)
     if (DEAD_STATUS.has(lp.status)) return fail
 
     const existing = await inspectPurchase(lp.payment_ref)
     if (existing.state === 'paid') {
       await confirmLpGuestOrder(supabase, lp.id)
-      return NextResponse.redirect(`${appUrl}/lp/${slug}/berjaya?pesanan=${lp.order_number}`, 302)
+      return NextResponse.redirect(back.paid, 302)
     }
     if (existing.state === 'reusable') return NextResponse.redirect(existing.url, 302)
 
@@ -189,9 +192,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const out = await createCheckout({
       client: { email: `lp+${lp.order_number}@syababfresh.my`, full_name: lp.name, phone: lp.phone },
       products, reference: lp.id, notes: lp.order_number,
-      successUrl: `${appUrl}/lp/${slug}/berjaya?pesanan=${lp.order_number}`,
-      failureUrl: `${appUrl}/lp/${slug}?bayar=gagal`,
-      cancelUrl: `${appUrl}/lp/${slug}`,
+      successUrl: back.ok,
+      failureUrl: back.failed,
+      cancelUrl: back.cancel,
       appUrl,
     })
     if (!out) return fail

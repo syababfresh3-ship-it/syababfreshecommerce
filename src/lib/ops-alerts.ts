@@ -7,7 +7,7 @@
 // bukan putaran MURPATI_SESSION_IDS. Pelanggan TIDAK terlibat — ini saluran dalaman.
 //
 // Jenis: cod (COD menunggu kelulusan) · payment (bayaran CHIP gagal/luput)
-//        · cron (cron senyap) · stock (stok rendah) · stock_in (buah baru masuk, sheet Hermes). Tetapan di app_settings
+//        · cron (cron senyap) · stock (stok rendah) · stock_in (buah baru masuk, sheet Hermes) · wholesale (harga/stok borong, 29 Nov). Tetapan di app_settings
 //        (UI: /admin/settings/whatsapp → "Amaran operasi"):
 //   ops_alert_enabled     on|off (lalai off)
 //   ops_alert_session_id  sess_… (nombor gateway penghantar)
@@ -25,7 +25,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getAppSettings } from '@/lib/app-settings'
 import { SHOP_ORIGIN } from '@/lib/kurma-host'
 
-export type OpsAlertKind = 'cod' | 'payment' | 'cron' | 'stock' | 'stock_in'
+export type OpsAlertKind = 'cod' | 'payment' | 'cron' | 'stock' | 'stock_in' | 'wholesale'
 
 export const OPS_ALERT_KINDS: { key: OpsAlertKind; label: string; desc: string }[] = [
   { key: 'cod', label: 'COD menunggu kelulusan', desc: 'Order COD (LP / pesanan pertama ahli) yang perlu diluluskan admin' },
@@ -33,6 +33,7 @@ export const OPS_ALERT_KINDS: { key: OpsAlertKind; label: string; desc: string }
   { key: 'cron', label: 'Cron senyap', desc: 'Automasi berjadual tidak berjalan melebihi 3 kali selang jangkaan' },
   { key: 'stock', label: 'Stok rendah', desc: 'Produk aktif dengan stok pada atau di bawah ambang' },
   { key: 'stock_in', label: 'Buah baru masuk (sheet Hermes)', desc: 'Baris invois pembekal baharu dalam sheet Hermes, satu mesej setiap invois, disemak setiap 10 minit' },
+  { key: 'wholesale', label: 'Harga & stok borong', desc: 'Bila admin hantar harga borong ke POS (buah dari sheet Hermes / kurma), buah borong baharu dicipta, atau produk borong ditanda Habis / Jual semula' },
 ]
 const KIND_SET = new Set<string>(OPS_ALERT_KINDS.map(k => k.key))
 

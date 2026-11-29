@@ -100,6 +100,7 @@ export function PosSettingsClient() {
             <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={s.openWeightAll} onChange={e => setS({ ...s, openWeightAll: e.target.checked })} className="h-4 w-4" /> Enable for all products</label>
           </F>
           <F label="Cashier discount limit (%)" hint="Above this limit → manager PIN required."><input type="number" min={0} max={100} value={s.cashierMaxDiscountPct} onChange={e => setS({ ...s, cashierMaxDiscountPct: Number(e.target.value) })} className="h-10 w-32 px-3 rounded-lg border border-gray-300 text-sm" /></F>
+          <F label="Wholesale: max discount per unit (RM)" hint="On a Wholesale ticket a cashier may discount each carton by up to this amount without a manager PIN (owner: RM1–5). Above it, or above the % limit, the manager PIN is required."><input type="number" min={0} step={0.5} value={s.wholesaleMaxLineDiscountRm} onChange={e => setS({ ...s, wholesaleMaxLineDiscountRm: Number(e.target.value) })} className="h-10 w-32 px-3 rounded-lg border border-gray-300 text-sm" /></F>
           <F label="Store open / close" hint="On = the Sell screen is locked until staff open the store with the opening cash float (POS → Shift). At closing they count the drawer and a Z report is saved.">
             <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={s.requireShift} onChange={e => setS({ ...s, requireShift: e.target.checked })} className="h-4 w-4" /> Require opening the store before selling</label>
           </F>

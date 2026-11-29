@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Pagination } from '@/components/admin/pagination'
 import { toast } from 'sonner'
-import { Search, Star, Scale, EyeOff, Loader2, ScanLine, X, Plus, Pencil, Trash2, ChevronDown, ChevronRight } from 'lucide-react'
+import { Search, Star, Scale, EyeOff, Loader2, ScanLine, X, Plus, Pencil, Trash2, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
 import { CameraScanner } from '@/components/pos/camera-scanner'
 
 // Tetapan POS per produk/varian — produk kedai TIDAK diubah; semua di pos_product_settings.
@@ -76,6 +76,7 @@ export function PosProductsClient() {
   }, [])
 
   // Item senarai bila senarai dipilih (kosongkan dilakukan dalam onChange pemilih, bukan di sini)
+  const [itemsTick, setItemsTick] = useState(0)   // muat semula item selepas Sync from Borong pricing
   useEffect(() => {
     if (!listId) return
     let alive = true
@@ -84,7 +85,7 @@ export function PosProductsClient() {
       setListItems(new Map(((j.items ?? []) as { product_id: string; variant_id: string | null; price: number | null; price_per_kg: number | null }[]).map(i => [key(i.product_id, i.variant_id), { price: i.price == null ? null : Number(i.price), price_per_kg: i.price_per_kg == null ? null : Number(i.price_per_kg) }])))
     }).catch(() => toast.error('Failed to load price list items'))
     return () => { alive = false }
-  }, [listId])
+  }, [listId, itemsTick])
 
   const get = (pid: string, vid: string | null) => settings.get(key(pid, vid)) ?? blank(pid, vid)
   const save = async (pid: string, vid: string | null, patch: Partial<Setting>) => {
@@ -114,6 +115,18 @@ export function PosProductsClient() {
     } catch (e) { toast.error(e instanceof Error ? e.message : 'Failed to save'); setListItems(m => new Map(m).set(k, prev)) } finally { setSaving(null) }
   }
 
+  // Isi senarai ini daripada harga borong pemilik (Admin › Borong, tier 1 = 1–2 karton) → varian karton setiap kurma (29 Nov 2026)
+  const syncBorong = async () => {
+    if (!activeList) return
+    if (!confirm(`Fill "${activeList.name}" from Borong pricing (tier 1, 1–2 carton price) for every mapped product's carton variant? Existing prices for those variants are overwritten; other rows are untouched.`)) return
+    try {
+      const j = await api('/api/admin/pos/price-lists/sync-borong', { method: 'POST', body: JSON.stringify({ price_list_id: activeList.id }) })
+      const skipped = (j.skipped ?? []) as { slug: string; reason: string }[]
+      toast.success(`${(j.updated ?? []).length} carton prices set${skipped.length ? ` · ${skipped.length} skipped` : ''}`, { duration: 6000 })
+      if (skipped.length) console.info('[sync-borong] skipped', skipped)
+      setItemsTick(t => t + 1)
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Sync failed') }
+  }
   const newList = async () => {
     const name = prompt('Price list name (e.g. Bazar Ramadan):')?.trim()
     if (!name) return
@@ -176,6 +189,7 @@ export function PosProductsClient() {
           {activeList && <>
             <button type="button" onClick={renameList} className="h-9 px-3 rounded-lg border border-gray-300 text-xs font-semibold inline-flex items-center gap-1"><Pencil className="h-3.5 w-3.5" /> Rename</button>
             <button type="button" onClick={deleteList} className="h-9 px-3 rounded-lg border border-gray-300 text-xs font-semibold inline-flex items-center gap-1 text-red-700"><Trash2 className="h-3.5 w-3.5" /> Delete</button>
+            <button type="button" onClick={syncBorong} title="Copy tier-1 carton prices from Admin › Borong into this list" className="h-9 px-3 rounded-lg border border-gray-300 text-xs font-semibold inline-flex items-center gap-1"><RefreshCw className="h-3.5 w-3.5" /> Sync from Borong pricing</button>
           </>}
         </div>
         {!listsOk && <p className="text-xs text-amber-800">Migration 156 (price lists) has not been run — per-outlet prices are unavailable until then.</p>}

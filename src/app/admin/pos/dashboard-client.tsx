@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { SalesTeamCard } from './sales-team-card'
 import Link from 'next/link'
 import { ExternalLink, Receipt, ScanBarcode, Users, Settings2, TriangleAlert, Store, Truck, ClipboardList, ArrowUpRight, ArrowDownRight, Minus, Handshake } from 'lucide-react'
 import { POS_HOST } from '@/lib/pos/host'
@@ -209,6 +210,9 @@ export function PosDashboardClient() {
           </>
         )}
       </div>
+
+      {/* Team sale (175): jualan dibayar per team sale ikut julat tarikh dashboard — kaunter (Sold by) + hantar/online (owner), borong vs runcit */}
+      <SalesTeamCard from={from} to={to} />
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {LINKS.map(l => (

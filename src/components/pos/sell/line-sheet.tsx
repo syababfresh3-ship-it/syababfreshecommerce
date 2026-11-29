@@ -22,12 +22,15 @@ function TabBtn({ active, onClick, label }: { active: boolean; onClick: () => vo
 }
 
 export function LineSheet({ line, onClose }: { line: PosTicketLine; onClose: () => void }) {
-  const { setQty, setLineDiscount, setUnitPrice, setApproval, removeLine } = usePosTicket()
+  const { setQty, setLineDiscount, setUnitPrice, setApproval, removeLine, wholesale } = usePosTicket()
   const { cashier, isAdmin, settings } = usePosSession()
   const privileged = isAdmin || cashier?.role === 'manager'
   const canEditPrice = privileged || line.productId === null
   const cap = settings?.cashierMaxDiscountPct ?? 10
   const gross = line.qty * line.unitPrice
+  // Borong (29 Nov): sehingga RM<perUnitCap> sekarton tanpa manager — mana lebih besar antara % dan RM/unit (sama dengan pelayan)
+  const perUnitCap = wholesale && line.productId !== null ? (settings?.wholesaleMaxLineDiscountRm ?? 5) : 0
+  const allowance = Math.max(gross * cap / 100, perUnitCap > 0 ? line.qty * perUnitCap : 0)
   const [tab, setTab] = useState<Tab>('qty')
   const [qtyV, setQtyV] = useState(String(line.qty))
   const [discV, setDiscV] = useState(line.lineDiscount ? String(line.lineDiscount) : '')
@@ -36,7 +39,7 @@ export function LineSheet({ line, onClose }: { line: PosTicketLine; onClose: () 
 
   const applyDiscount = () => {
     const n = Math.min(Number(discV) || 0, gross)
-    if (!privileged && line.productId !== null && gross > 0 && n > gross * cap / 100 + 0.005) { setNeedManager(n); return }
+    if (!privileged && line.productId !== null && gross > 0 && n > allowance + 0.005) { setNeedManager(n); return }
     setLineDiscount(line.lineId, n); onClose()
   }
   const verifyManager = async (r: { cashier: { id: string }; pin: string }) => {
@@ -46,7 +49,7 @@ export function LineSheet({ line, onClose }: { line: PosTicketLine; onClose: () 
     setLineDiscount(line.lineId, needManager ?? 0); setApproval(j.approval ?? null); onClose()
   }
 
-  if (needManager != null) return <PinPad mode="verify" onlyManager title={`Line discount ${rm(needManager)} exceeds the cashier limit of ${cap}%. Confirm with a manager PIN.`} onDone={verifyManager} />
+  if (needManager != null) return <PinPad mode="verify" onlyManager title={`Line discount ${rm(needManager)} exceeds the cashier limit of ${cap}%${perUnitCap > 0 ? ` / RM${perUnitCap} per unit` : ''}. Confirm with a manager PIN.`} onDone={verifyManager} />
 
   return (
     <div className="space-y-4">
@@ -54,6 +57,7 @@ export function LineSheet({ line, onClose }: { line: PosTicketLine; onClose: () 
         <p className="text-[14px] font-extrabold text-gray-900">{line.name}{line.variantName ? ` · ${line.variantName}` : ''}</p>
         <p className="text-[12px] text-gray-500 mt-0.5">{line.unit === 'kg' ? `${line.qty} kg × ${rm(line.unitPrice)}/kg` : `${line.qty} × ${rm(line.unitPrice)}`}{line.lineDiscount > 0 ? ` − ${rm(line.lineDiscount)}` : ''} = <span className="font-bold text-gray-900">{rm(lineTotal(line))}</span></p>
       </div>
+      {perUnitCap > 0 && !privileged && <p className="text-[12px] font-semibold text-gray-600">Wholesale: up to {rm(perUnitCap)} off per unit ({rm(line.qty * perUnitCap)} on this line) without a manager PIN.</p>}
       <div className="flex gap-2">
         <TabBtn active={tab === 'qty'} onClick={() => setTab('qty')} label={line.unit === 'kg' ? 'Weight' : 'Quantity'} />
         <TabBtn active={tab === 'disc'} onClick={() => setTab('disc')} label="Line discount" />

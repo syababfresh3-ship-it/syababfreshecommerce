@@ -102,13 +102,15 @@ function enforceCatalogPrices(lines: PosTicketLine[], catalog: PosCatalog, privi
 }
 
 /** Had diskaun kasyer (cashierMaxDiscountPct) — peraturan sama seperti DiscountSheet/LineSheet, tetapi dikuatkuasa di sini. */
-function enforceDiscountCaps(lines: PosTicketLine[], discount: PosTicketDiscount | null, capPct: number, privileged: boolean) {
+export function enforceDiscountCaps(lines: PosTicketLine[], discount: PosTicketDiscount | null, capPct: number, privileged: boolean, perUnitCapRm = 0) {
   if (privileged) return
   for (const l of lines) {
     if (!l.productId || !(l.lineDiscount > 0)) continue
     const gross = lineGross(l)
-    if (gross > 0 && l.lineDiscount > gross * capPct / 100 + 0.005) {
-      throw new PosSaleError(`Line discount on "${l.name}" exceeds the cashier limit of ${capPct}% — manager PIN required`, 403, 'MANAGER_REQUIRED')
+    // Borong (29 Nov): kasyer boleh beri sehingga RM<perUnitCapRm> sekarton/seunit tanpa manager — mana lebih besar antara % dan RM/unit
+    const allowance = Math.max(gross * capPct / 100, perUnitCapRm > 0 ? l.qty * perUnitCapRm : 0)
+    if (gross > 0 && l.lineDiscount > allowance + 0.005) {
+      throw new PosSaleError(`Line discount on "${l.name}" exceeds the cashier limit of ${capPct}%${perUnitCapRm > 0 ? ` (or RM${perUnitCapRm} per unit on wholesale)` : ''} — manager PIN required`, 403, 'MANAGER_REQUIRED')
     }
   }
   const subtotal = round2(lines.reduce((s, l) => s + lineTotal(l), 0))
@@ -171,6 +173,7 @@ export async function createSale(sb: SB, body: unknown, ctx: CreateSaleCtx): Pro
   const pickupIn = b.pickup && typeof b.pickup === 'object'
     ? { date: typeof (b.pickup as { date?: unknown }).date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test((b.pickup as { date: string }).date) ? (b.pickup as { date: string }).date : null }
     : null
+  const soldByIn = optUuid(b.sold_by_cashier_id)   // 175: kasyer team sale yang dikreditkan (pilihan kasyer di tiket)
   const pointsIn: PosTicketPoints | null = b.points && typeof b.points === 'object' && isUuid((b.points as { userId?: unknown }).userId)
     ? { userId: (b.points as { userId: string }).userId, points: Math.floor(Number((b.points as { points?: unknown }).points) || 0) }
     : null
@@ -196,8 +199,10 @@ export async function createSale(sb: SB, body: unknown, ctx: CreateSaleCtx): Pro
   const shiftId = openShift?.id ?? null
 
   enforceCatalogPrices(lines, catalog, privileged)
-  enforceDiscountCaps(lines, discount, settings.cashierMaxDiscountPct, privileged)
+  enforceDiscountCaps(lines, discount, settings.cashierMaxDiscountPct, privileged, wholesale ? settings.wholesaleMaxLineDiscountRm : 0)
   const promo = await verifyPromo(sb, promoIn, lines, discount, phoneNorm)
+  // Borong tiada mata loyalty (keputusan pemilik 29 Nov 2026): tolak tebusan pada tiket Wholesale; kumpul mata dilangkau di afterSalePaid
+  if (wholesale && pointsIn) throw new PosSaleError('Loyalty points cannot be redeemed on a wholesale ticket', 400, 'POINTS_WHOLESALE')
   const redeem = await verifyPoints(sb, pointsIn, lines, discount, promo?.discount ?? 0, phoneNorm)
 
   const hasCash = !pickupIn && payments.some(p => p.method === 'cash')
@@ -277,6 +282,8 @@ export async function createSale(sb: SB, body: unknown, ctx: CreateSaleCtx): Pro
     const { error: we } = await sb.from('pos_sales').update({ channel: 'wholesale', price_list_id: catalog.priceList?.id ?? null }).eq('id', r.id)
     if (we) console.error('[pos-sale] tanda saluran borong gagal (migration 171?)', we.message)
   }
+  // 175: "Sold by" + pemilik pelanggan automatik — best-effort, tak halang jualan
+  if (!r.duplicate) await stampSoldBy(sb, r.id, { soldByIn, phone: phoneNorm || null, name: payload.customer_name, keyedByCashierId: ctx.cashierId }).catch(e => console.error('[pos-sale] sold_by gagal', e instanceof Error ? e.message : e))
   if (!r.duplicate && r.status === 'paid') r.loyalty = await afterSalePaid(sb, r.id, { phone: phoneNorm || null, name: payload.customer_name, promoId: promo?.id ?? null })
   return r
 }
@@ -294,6 +301,41 @@ async function verifyPoints(sb: SB, pts: PosTicketPoints | null, lines: PosTicke
   return { userId: member.userId, points: pts.points, rm: pointsToRm(pts.points) }
 }
 
+/** 175: pemilik pelanggan automatik — kasyer sales (dengan akaun team) keyin pelanggan tanpa pemilik → ditetapkan SEKALI. Pulangkan owner_id semasa. */
+export async function assignCustomerOwnerIfNone(sb: SB, phone: string | null, name: string | null, cashierId: string | null): Promise<{ customerId: string; ownerId: string | null } | null> {
+  if (!phone) return null
+  await upsertCustomer({ phone, source: 'pos', name }).catch(() => {})
+  const { data: c } = await sb.from('customers').select('id, owner_id').eq('phone_norm', phone).maybeSingle()
+  if (!c) return null
+  const cust = c as { id: string; owner_id: string | null }
+  if (!cust.owner_id && cashierId) {
+    const { data: k } = await sb.from('pos_cashiers').select('is_sales, profile_id').eq('id', cashierId).maybeSingle()
+    const keyer = k as { is_sales: boolean | null; profile_id: string | null } | null
+    if (keyer?.is_sales && keyer.profile_id) {
+      const { error } = await sb.from('customers').update({ owner_id: keyer.profile_id, owner_assigned_at: new Date().toISOString() }).eq('id', cust.id).is('owner_id', null)
+      if (!error) cust.owner_id = keyer.profile_id
+    }
+  }
+  return { customerId: cust.id, ownerId: cust.owner_id }
+}
+
+/** 175: tentukan siapa dikreditkan untuk jualan & tetapkan pemilik pelanggan (sekali) bila kasyer sales keyin pelanggan tanpa pemilik.
+ *  Keutamaan sold_by: pilihan kasyer (sah & aktif) → PIN kasyer yang dipautkan ke pemilik pelanggan → kasyer sales yang keyin → null (jualan kaunter). */
+async function stampSoldBy(sb: SB, saleId: string, p: { soldByIn: string | null; phone: string | null; name: string | null; keyedByCashierId: string | null }) {
+  const { data: cashiers, error: ce } = await sb.from('pos_cashiers').select('id, is_sales, profile_id').eq('is_active', true)
+  if (ce) return   // pra-175 (lajur tiada) → langkau
+  const rows = (cashiers ?? []) as { id: string; is_sales: boolean | null; profile_id: string | null }[]
+  const byId = new Map(rows.map(c => [c.id, c]))
+  const keyer = p.keyedByCashierId ? byId.get(p.keyedByCashierId) ?? null : null
+  const owned = await assignCustomerOwnerIfNone(sb, p.phone, p.name, p.keyedByCashierId)
+  const customer = owned ? { id: owned.customerId, owner_id: owned.ownerId } : null
+  let soldBy: string | null = null
+  if (p.soldByIn && byId.has(p.soldByIn)) soldBy = p.soldByIn
+  else if (customer?.owner_id) soldBy = rows.find(c => c.profile_id === customer!.owner_id)?.id ?? null
+  if (!soldBy && keyer?.is_sales) soldBy = keyer.id
+  if (soldBy) await sb.from('pos_sales').update({ sold_by_cashier_id: soldBy }).eq('id', saleId)
+}
+
 /** Kesan sampingan selepas jualan dibayar penuh — setiap satu idempoten / best-effort. Pulangkan hasil mata loyalty. */
 export async function afterSalePaid(sb: SB, saleId: string, ctx: { phone: string | null; name: string | null; promoId: string | null }): Promise<SaleLoyaltyResult | null> {
   await deductPosSaleStock(sb, saleId)
@@ -307,8 +349,9 @@ export async function afterSalePaid(sb: SB, saleId: string, ctx: { phone: string
     if (error) console.error('[pos-sale] promo uses gagal', error.message)
   }
   // Mata loyalty (169): ahli kumpul / bukan ahli menunggu. Jualan tanpa telefon & tanpa tebusan → tiada apa-apa.
-  const { data: s } = await sb.from('pos_sales').select('receipt_no, total, loyalty_user_id, points_redeemed').eq('id', saleId).maybeSingle()
+  const { data: s } = await sb.from('pos_sales').select('receipt_no, total, loyalty_user_id, points_redeemed, channel').eq('id', saleId).maybeSingle()
   if (!s || (!ctx.phone && !s.loyalty_user_id)) return null
+  if ((s as { channel?: string | null }).channel === 'wholesale') return null   // borong: tiada mata (kumpul / menunggu) — juga pickup borong yang dibayar kemudian
   return awardSaleLoyalty(sb, { id: saleId, receipt_no: s.receipt_no, total: Number(s.total) || 0, phone: ctx.phone, loyaltyUserId: s.loyalty_user_id ?? null, pointsRedeemed: Number(s.points_redeemed) || 0 })
 }
 
@@ -343,20 +386,24 @@ export async function markSalePaid(sb: SB, saleId: string, opts: { shiftId?: str
 }
 
 export async function loadSaleDetail(sb: SB, where: { id?: string; token?: string }): Promise<PosSaleDetail | null> {
-  let q = sb.from('pos_sales').select('*, pos_cashiers!cashier_id(name), pos_registers(code)')   // !cashier_id: pos_sales ada 2 FK ke pos_cashiers (voided_by juga)
-  q = where.id ? q.eq('id', where.id) : q.eq('public_token', where.token ?? '')
-  const { data: sale, error } = await q.maybeSingle()
-  if (error || !sale) return null
+  const build = (cols: string) => { let q = sb.from('pos_sales').select(cols); q = where.id ? q.eq('id', where.id) : q.eq('public_token', where.token ?? ''); return q.maybeSingle() }
+  // !cashier_id: pos_sales ada beberapa FK ke pos_cashiers (voided_by, sold_by_cashier_id); sold_by (175) dgn fallback pra-migration
+  let res = await build('*, pos_cashiers!cashier_id(name), pos_registers(code), sold_by:pos_cashiers!sold_by_cashier_id(name)')
+  if (res.error) res = await build('*, pos_cashiers!cashier_id(name), pos_registers(code)')
+  if (res.error || !res.data) return null
+  const sale = res.data as unknown as Record<string, unknown> & { id: string; pos_cashiers?: { name: string } | null; pos_registers?: { code: string } | null; sold_by?: { name: string } | { name: string }[] | null }
   const [{ data: items }, { data: payments }] = await Promise.all([
     sb.from('pos_sale_items').select('*').eq('sale_id', sale.id).order('sort'),
     sb.from('pos_payments').select('*').eq('sale_id', sale.id).order('created_at'),
   ])
-  const { pos_cashiers, pos_registers, ...rest } = sale as Record<string, unknown> & { pos_cashiers?: { name: string } | null; pos_registers?: { code: string } | null }
+  const { pos_cashiers, pos_registers, sold_by, ...rest } = sale
+  const sb1 = Array.isArray(sold_by) ? sold_by[0] : sold_by
   return {
     sale: rest as unknown as PosSaleDetail['sale'],
     items: (items ?? []) as PosSaleDetail['items'],
     payments: (payments ?? []) as PosSaleDetail['payments'],
     cashierName: pos_cashiers?.name ?? null,
     registerCode: pos_registers?.code ?? null,
+    soldByName: sb1?.name ?? null,
   }
 }

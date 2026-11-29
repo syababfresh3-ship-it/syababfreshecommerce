@@ -9,9 +9,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { Loader2, Save, ExternalLink, Boxes, RefreshCw, Table2, Timer } from 'lucide-react'
+import { Loader2, Save, ExternalLink, Boxes, RefreshCw, Table2, Timer, Send } from 'lucide-react'
 import { BORONG_GROUPS, rm, type BorongGroup } from '@/lib/borong-pricing'
 import { EMPTY_BORONG_SETTINGS, type BorongSettings, type BorongPriceTier } from '@/lib/borong-settings'
+import { BorongFruitSection } from './fruit-section'
 import { WHOLESALE_SHEET_EDIT_URL, WHOLESALE_PROMO_SHEET_EDIT_URL, suggestCatalogSlug, wholesaleRowKey, wholesaleRowName, type WholesaleSheet, type WholesaleSheetRow } from '@/lib/wholesale-sheet'
 
 interface Row { slug: string; name: string; group: BorongGroup; grade: string; pack: string; packKg: number; found: boolean; retailCtn: number | null; fileRef: number | null; effective: number | null; productId?: string | null; packVariantId?: string | null; tiers?: BorongPriceTier[] }
@@ -42,6 +43,29 @@ export function BorongSettingsClient() {
   // Promo sementara (tab Harga Promo 2027): tarikh akhir + butang tarik/tamat → POST/DELETE /api/admin/settings/borong/promo
   const [promoUntil, setPromoUntil] = useState('')
   const [promoBusy, setPromoBusy] = useState(false)
+  // Kurma → POS (29 Nov 2026): tier 1 (harga berkuat kuasa, termasuk promo aktif) → senarai harga Borong POS, varian karton setiap kurma
+  const [posBusy, setPosBusy] = useState(false)
+  // Tier POS: lalai + pengecualian per kurma (app_settings.borong_pos_tier) — pemilik 29 Nov: tier 3–9, Ajwa A tier 10+
+  const [posTier, setPosTier] = useState<{ default: 1 | 2 | 3; overrides: Record<string, 1 | 2 | 3> }>({ default: 1, overrides: {} })
+  useEffect(() => { fetch('/api/admin/settings/borong/pos-tier').then(r => r.ok ? r.json() : null).then(j => { if (j) setPosTier(j) }).catch(() => {}) }, [])
+  const savePosTier = async (patch: { default?: number; overrides?: Record<string, number | null> }) => {
+    try {
+      const res = await fetch('/api/admin/settings/borong/pos-tier', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error ?? 'Gagal')
+      setPosTier(j); toast.message('Tier POS disimpan — tekan "Hantar ke POS" untuk guna', { duration: 4000 })
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Gagal simpan tier POS') }
+  }
+  const sendKurmaToPos = async () => {
+    if (!confirm(`Hantar harga tier ${posTier.default} (${['', '1–2', '3–9', '10+'][posTier.default]} karton; pengecualian ikut lajur "POS" di bawah; promo aktif diambil kira) ke senarai Borong POS? Harga sedia ada ditimpa dan grup staf diberitahu jika ada perubahan.`)) return
+    setPosBusy(true)
+    try {
+      const res = await fetch('/api/admin/pos/price-lists/sync-borong', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error ?? 'Gagal')
+      toast.success(`${(j.updated ?? []).length} harga karton dihantar ke POS (senarai ${j.list})${j.skipped?.length ? ` · ${j.skipped.length} dilangkau` : ''}`, { duration: 6000 })
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Gagal hantar ke POS') } finally { setPosBusy(false) }
+  }
 
   useEffect(() => {
     fetch('/api/admin/settings/wholesale-sheet').then(r => r.ok ? r.json() : null).then(j => setSheet(j?.sheet ?? null)).catch(() => {})
@@ -224,6 +248,8 @@ export function BorongSettingsClient() {
           <div className="flex items-center gap-2">
             <a href={WHOLESALE_SHEET_EDIT_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 border border-gray-200 text-gray-700 text-sm font-semibold rounded-xl hover:bg-gray-50"><ExternalLink className="h-4 w-4" />Buka Sheet</a>
             <button type="button" onClick={pullSheet} disabled={sheetBusy} className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-gray-900 text-white text-sm font-bold rounded-xl hover:bg-gray-800 disabled:opacity-50">{sheetBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}Tarik dari Sheet</button>
+            <button type="button" onClick={sendKurmaToPos} disabled={posBusy || !sheet} title="Tier 1 (berkuat kuasa) → senarai harga Borong POS" className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-gray-900 text-gray-900 text-sm font-bold rounded-xl hover:bg-gray-50 disabled:opacity-40">{posBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Hantar ke POS</button>
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600">POS tier<select value={posTier.default} onChange={e => savePosTier({ default: Number(e.target.value) })} className={`${inp} py-1 text-xs`} aria-label="Tier harga borong untuk POS (lalai)"><option value={1}>1–2 karton</option><option value={2}>3–9 karton</option><option value={3}>10+ karton</option></select></label>
           </div>
         </div>
         {sheet && (
@@ -247,6 +273,7 @@ export function BorongSettingsClient() {
                       <td className="py-1.5 whitespace-nowrap">
                         <button type="button" disabled={!sel || !t1} onClick={() => applyTiers(r)} title="Isi Borong RM dengan tier 1 dan simpan tangga tier untuk LP" className="text-[11px] font-bold text-gray-900 border border-gray-300 rounded-lg px-2 py-1 hover:bg-gray-50 disabled:opacity-40">Guna tier</button>{' '}
                         <button type="button" disabled={!sel || !t1 || qoBusy === k} onClick={() => setQuickOrder(r)} title="Set harga borong lalai Quick Order (jadual wholesale_prices) untuk varian karton produk ini" className="text-[11px] font-semibold text-gray-600 border border-gray-200 rounded-lg px-2 py-1 hover:bg-gray-50 disabled:opacity-40">{qoBusy === k ? '…' : 'Quick Order'}</button>
+                        <select value={sel ? (posTier.overrides[sel] ?? '') : ''} disabled={!sel} onChange={e => savePosTier({ overrides: { [sel]: e.target.value ? Number(e.target.value) : null } })} title="Tier POS khas untuk kurma ini (kosong = ikut lalai)" aria-label={`Tier POS untuk ${wholesaleRowName(r)}`} className={`${inp} py-0.5 text-[11px] ml-1`}><option value="">POS: lalai</option><option value={1}>POS: 1–2</option><option value={2}>POS: 3–9</option><option value={3}>POS: 10+</option></select>
                       </td>
                     </tr>
                   )
@@ -257,6 +284,9 @@ export function BorongSettingsClient() {
           </div>
         )}
       </div>
+
+      {/* Buah — sheet Hermes › Harga Borong (29 Nov 2026): tarik, padankan produk *-borong, hantar ke POS */}
+      <BorongFruitSection />
 
       {/* Jadual harga */}
       <div className={`${box} overflow-x-auto`}>

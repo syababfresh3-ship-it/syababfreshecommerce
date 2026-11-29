@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import Link from 'next/link'
-import { Search, X, ShoppingBasket, RefreshCw, ScanLine, Store } from 'lucide-react'
+import { Search, X, ShoppingBasket, RefreshCw, ScanLine, Store, Truck } from 'lucide-react'
 import { useHidScanner } from '@/components/pos/use-hid-scanner'
 import { CameraScanner } from '@/components/pos/camera-scanner'
 import { usePosCatalog } from '@/components/pos/use-pos-catalog'
-import { CategoryChips, CategoryGrid, ProductGrid, VariantSheet, CAT_BROWSE, CAT_QUICK, filterCatalog, groupByProduct, type PosProductGroup } from '@/components/pos/sell/product-grid'
+import { CategoryChips, CategoryGrid, ProductGrid, VariantSheet, CAT_BROWSE, CAT_QUICK, CAT_WHOLESALE, filterCatalog, groupByProduct, type PosProductGroup } from '@/components/pos/sell/product-grid'
 import { TicketPanel } from '@/components/pos/sell/ticket-panel'
 import { WeightKeypad } from '@/components/pos/sell/weight-keypad'
 import { LineSheet } from '@/components/pos/sell/line-sheet'
@@ -17,6 +17,7 @@ import { PointsSheet } from '@/components/pos/sell/points-sheet'
 import { HeldSheet, CustomItemSheet } from '@/components/pos/sell/misc-sheets'
 import { PayView, type SaleDone } from '@/components/pos/pay/pay-view'
 import { SuccessView } from '@/components/pos/pay/success-view'
+import { DeliverView, DeliverDoneView, type DeliverDone } from '@/components/pos/deliver/deliver-view'
 import { PosSheet } from '@/components/pos/sheet'
 import { PinPad } from '@/components/pos/pin-pad'
 import { usePosTicket } from '@/lib/stores/pos-ticket'
@@ -44,8 +45,10 @@ export function SellClient() {
   const { cashier, isAdmin, shift, shiftLoaded, settings } = usePosSession()
   // Kedai mesti dibuka (shift) sebelum jual — boleh dimatikan di Admin → POS Settings (requireShift)
   const storeClosed = settings?.requireShift !== false && shiftLoaded && !shift
-  const [view, setView] = useState<'grid' | 'pay' | 'success'>('grid')
+  const [view, setView] = useState<'grid' | 'pay' | 'success' | 'deliver' | 'deliver-done'>('grid')
   const [done, setDone] = useState<SaleDone | null>(null)
+  const [delivered, setDelivered] = useState<DeliverDone | null>(null)   // mod Deliver (29 Nov): pesanan penghantaran
+  const [pinNext, setPinNext] = useState<'pay' | 'deliver'>('pay')       // ke mana selepas PIN
   const [query, setQuery] = useState('')
   const [cat, setCat] = useState<string>(CAT_BROWSE)   // lalai: tab Categories (atau Favourites bila ada quick key)
   const [sheet, setSheet] = useState<Sheet>(null)
@@ -69,6 +72,13 @@ export function SellClient() {
   // Auto pilih tab Favourites SEKALI bila katalog pertama tiba (corak 'adjust state during render', bukan effect)
   const [autoCatDone, setAutoCatDone] = useState(false)
   if (catalog && !autoCatDone) { setAutoCatDone(true); if (cat === CAT_BROWSE && catalog.items.some(i => i.isQuickKey)) setCat(CAT_QUICK) }
+  // Tab Wholesale (29 Nov): tick Wholesale → terus ke tab Wholesale; buang → kembali ke Categories. Tab itu tiada bila mod mati.
+  const [seenWholesale, setSeenWholesale] = useState<boolean | null>(null)
+  if (catalog && wholesaleReady && seenWholesale !== wholesaleActive) {
+    setSeenWholesale(wholesaleActive)
+    if (seenWholesale !== null) setCat(wholesaleActive && catalog.items.some(i => i.wholesale) ? CAT_WHOLESALE : CAT_BROWSE)
+  }
+  const catShown = !wholesaleActive && cat === CAT_WHOLESALE ? CAT_BROWSE : cat
 
   const pick = useCallback((item: PosCatalogItem) => {
     if (item.unit === 'kg') { setSheet({ type: 'weight', item }); return }
@@ -102,20 +112,30 @@ export function SellClient() {
   // semua padanan dari SATU produk berbilang saiz → buka sheet pilih saiz (selaras dengan jubin carian berkumpul).
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter' || !catalog) return
-    const hits = filterCatalog(catalog, query, cat)
+    const hits = filterCatalog(catalog, query, catShown)
     if (hits.length === 1) { pick(hits[0]); setQuery(''); e.preventDefault(); return }
     const groups = groupByProduct(hits)
     if (groups.length === 1 && groups[0].items.length > 1) { setSheet({ type: 'variants', group: groups[0] }); e.preventDefault() }
   }
 
   const charge = () => {
+    setPinNext('pay')
     if (!cashier && !isAdmin) { setSheet({ type: 'pin' }); return }
     setSheet(null); setView('pay')
   }
+  const hasKg = ticket.lines.some(l => l.unit === 'kg')
+  const deliver = () => {
+    if (hasKg) { toast.error('Delivery orders need packed items — weighed (kg) lines cannot be delivered'); return }
+    setPinNext('deliver')
+    if (!cashier && !isAdmin) { setSheet({ type: 'pin' }); return }
+    setSheet(null); setView('deliver')
+  }
   const onDone = (r: SaleDone) => { setDone(r); setView('success') }
-  const newSale = () => { ticket.reset(); setDone(null); setView('grid'); setQuery('') }
+  const newSale = () => { ticket.reset(); setDone(null); setDelivered(null); setView('grid'); setQuery('') }
 
   if (view === 'pay') return <PayView onBack={() => setView('grid')} onDone={onDone} onPinRequired={() => setSheet({ type: 'pin' })} />
+  if (view === 'deliver') return <DeliverView onBack={() => setView('grid')} onDone={r => { setDelivered(r); setView('deliver-done') }} onPinRequired={() => setSheet({ type: 'pin' })} />
+  if (view === 'deliver-done' && delivered) return <DeliverDoneView order={delivered} onNew={newSale} />
   if (view === 'success' && done) return <SuccessView sale={done} customerPhone={ticket.customer?.phone || null} customerName={ticket.customer?.name ?? null} onNew={newSale} />
 
   if (storeClosed) {
@@ -131,7 +151,7 @@ export function SellClient() {
   }
 
   const panel = (
-    <TicketPanel onCharge={charge} onEditLine={l => setSheet({ type: 'line', line: l })} onDiscount={() => setSheet({ type: 'discount' })} onCustomer={() => setSheet({ type: 'customer' })} onHeld={() => setSheet({ type: 'held' })} onCustom={() => setSheet({ type: 'custom' })} onPoints={() => setSheet({ type: 'points' })} />
+    <TicketPanel onCharge={charge} onDeliver={deliver} onEditLine={l => setSheet({ type: 'line', line: l })} onDiscount={() => setSheet({ type: 'discount' })} onCustomer={() => setSheet({ type: 'customer' })} onHeld={() => setSheet({ type: 'held' })} onCustom={() => setSheet({ type: 'custom' })} onPoints={() => setSheet({ type: 'points' })} />
   )
 
   return (
@@ -148,13 +168,13 @@ export function SellClient() {
           <button type="button" onClick={() => setSheet({ type: 'camera' })} aria-label="Scan barcode with camera" className="h-12 w-12 grid place-items-center rounded-2xl bg-white border border-gray-200 text-gray-700"><ScanLine className="h-5 w-5" /></button>
           <button type="button" onClick={() => refresh(true)} aria-label="Refresh catalog" className="h-12 w-12 grid place-items-center rounded-2xl bg-white border border-gray-200 text-gray-600"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
         </div>
-        {catalog && !query && <CategoryChips catalog={catalog} value={cat} onChange={setCat} />}
+        {catalog && !query && <CategoryChips catalog={catalog} value={catShown} onChange={setCat} wholesaleMode={wholesaleActive} />}
         <div className="flex-1 min-h-0 overflow-y-auto -mx-1 px-1">
           {!catalog && loading && <p className="text-center text-[13px] text-gray-400 py-12">Loading catalog…</p>}
           {!catalog && error && <p className="text-center text-[13px] text-red-600 py-12">{error}</p>}
-          {catalog && (cat === CAT_BROWSE && !query.trim()
-            ? <CategoryGrid catalog={catalog} value={cat} onPick={setCat} />
-            : <ProductGrid catalog={catalog} query={query} categoryId={cat} onPick={pick} onPickGroup={g => setSheet({ type: 'variants', group: g })} />)}
+          {catalog && (catShown === CAT_BROWSE && !query.trim()
+            ? <CategoryGrid catalog={catalog} value={catShown} onPick={setCat} wholesaleMode={wholesaleActive} />
+            : <ProductGrid catalog={catalog} query={query} categoryId={catShown} onPick={pick} onPickGroup={g => setSheet({ type: 'variants', group: g })} />)}
         </div>
       </section>
 
@@ -170,6 +190,7 @@ export function SellClient() {
             <span className="relative h-10 w-10 grid place-items-center rounded-xl bg-gray-100"><ShoppingBasket className="h-5 w-5" />{totals.lineCount > 0 && <span className="absolute -top-1 -right-1 h-5 min-w-5 px-1 rounded-full bg-gray-900 text-white text-[10px] font-black grid place-items-center">{totals.lineCount}</span>}</span>
             <span><span className="block text-[11px] font-semibold text-gray-500 leading-none">Ticket</span><span className="block text-[17px] font-black tabular-nums leading-tight">{rm(totals.total)}</span></span>
           </button>
+          <button type="button" onClick={deliver} disabled={totals.lineCount === 0 || hasKg} aria-label="Deliver to an address" className="h-12 w-12 grid place-items-center rounded-2xl bg-gray-900 text-white disabled:opacity-40"><Truck className="h-5 w-5" /></button>
           <button type="button" onClick={charge} disabled={totals.lineCount === 0} className="h-12 px-5 rounded-2xl text-white text-[15px] font-extrabold disabled:opacity-40" style={{ background: '#E11D2A' }}>Pay</button>
         </div>
       </div>
@@ -192,7 +213,7 @@ export function SellClient() {
       <PosSheet open={sheet?.type === 'points'} onClose={() => setSheet(null)} title="Redeem points"><PointsSheet onClose={() => setSheet(null)} /></PosSheet>
       <PosSheet open={sheet?.type === 'held'} onClose={() => setSheet(null)} title="Held tickets"><HeldSheet onClose={() => setSheet(null)} /></PosSheet>
       <PosSheet open={sheet?.type === 'custom'} onClose={() => setSheet(null)} title="Other item"><CustomItemSheet onClose={() => setSheet(null)} /></PosSheet>
-      <PosSheet open={sheet?.type === 'pin'} onClose={() => setSheet(null)} title="Enter cashier PIN to continue"><PinPad onDone={() => { setSheet(null); setView('pay') }} /></PosSheet>
+      <PosSheet open={sheet?.type === 'pin'} onClose={() => setSheet(null)} title="Enter cashier PIN to continue"><PinPad onDone={() => { setSheet(null); setView(pinNext) }} /></PosSheet>
       <PosSheet open={sheet?.type === 'camera'} onClose={() => setSheet(null)} title="Scan barcode">
         {sheet?.type === 'camera' && (
           <div className="space-y-3">

@@ -27,7 +27,9 @@ export function PWAInstallBanner() {
   // LP builder /lp/<slug> (iklan → satu butang Order): banner pasang app menutup bar Order & mengganggu — permintaan team sales 27 Okt
   const isLp = pathname.startsWith('/lp/')
   const isPos = pathname.startsWith('/pos')   // POS kaunter ada manifest/pasang sendiri
-  const suppressed = isAdmin || isKurmaLp || isQuote || isLp || isPos
+  // Dokumen awam pelanggan: invois /invois/<id> & resit /resit/<id> (pautan dihantar staf) — banner menutup butiran bayar (29 Nov)
+  const isDoc = pathname.startsWith('/invois/') || pathname.startsWith('/resit/')
+  const suppressed = isAdmin || isKurmaLp || isQuote || isLp || isPos || isDoc
 
   useEffect(() => {
     if (suppressed) return

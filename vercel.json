@@ -25,6 +25,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/cron/borong-pos-sync",
+      "schedule": "30 16 * * *"
+    },
+    {
       "path": "/api/cron/hermes-stock-in",
       "schedule": "*/10 * * * *"
     },

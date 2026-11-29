@@ -31,6 +31,8 @@ export const POS_DECLARE_HINT: Partial<Record<PosPayMethod, string>> = {
 
 export interface PosCashier {
   id: string; name: string; role: PosCashierRole
+  /** 175: ahli team sale (layak komisen) & pautan akaun team (profiles.id) */
+  is_sales?: boolean; profile_id?: string | null
   /** Saat UNIX kuki PIN dikeluarkan (server sahaja) — dibanding dengan pos_cashiers.updated_at untuk batalkan sesi lama. */
   issuedAt?: number
 }
@@ -59,6 +61,8 @@ export interface PosCatalogItem {
   imageUrl: string | null
   isQuickKey: boolean
   quickKeyOrder: number
+  /** Item borong untuk tab Wholesale: ada harga dalam senarai Borong, varian karton (ctn/karton), atau produk *-borong. */
+  wholesale: boolean
 }
 
 export interface PosCatalog {
@@ -93,7 +97,13 @@ export interface PosTicketCustomer {
   phone: string; name?: string | null; id?: string | null
   /** Ahli loyalty (migration 169): id profil, baki mata & mata menunggu — dari /api/pos/customers atau lookup. */
   memberUserId?: string | null; points?: number | null; pendingPoints?: number | null; multiplier?: number | null
+  /** 175: pemilik pelanggan (akaun team) & pesanan terbuka (amaran duplikasi) */
+  customerId?: string | null; ownerProfileId?: string | null; ownerName?: string | null
+  openOrders?: PosOpenOrder[]
 }
+export interface PosOpenOrder { kind: 'pickup' | 'order'; ref: string; total: number; at: string; by: string | null }
+/** Siapa dikreditkan untuk jualan ini (PIN kasyer team sale). */
+export interface PosSoldBy { id: string; name: string }
 /** Tebusan mata pada tiket — server sahkan semula baki & had (lib/pos/loyalty). */
 export interface PosTicketPoints { userId: string; points: number }
 
@@ -121,6 +131,8 @@ export interface PosSalePayload {
   pickup?: { date?: string | null } | null
   /** Tiket Borong (171): server harga semula ikut senarai harga borong & tanda channel 'wholesale'. */
   wholesale?: boolean
+  /** 175: kasyer team sale yang dikreditkan (null = ikut pemilik pelanggan / kasyer sales yang keyin / tiada) */
+  sold_by_cashier_id?: string | null
   payments: PosPaymentInput[]
   note?: string | null
   offline?: boolean
@@ -147,6 +159,8 @@ export interface PosSettings {
   paperWidth: 58 | 80
   defaultFloat: number
   cashierMaxDiscountPct: number
+  /** Tiket Wholesale: kasyer boleh beri diskaun baris sehingga RM ini SEUNIT (sekarton) tanpa PIN manager (keputusan pemilik 29 Nov: RM1–5). */
+  wholesaleMaxLineDiscountRm: number
   /** Cetak resit automatik selepas jualan TUNAI dibayar (senyap, iframe) — laci tunai terbuka ikut tetapan driver pencetak. */
   autoPrintCash: boolean
   /** Butang Print cetak senyap (iframe tersembunyi) dan bukan buka tab resit — pelanggan tak nampak page resit. */
@@ -194,6 +208,8 @@ export interface PosSaleRow {
   /** 171 */
   channel?: 'retail' | 'wholesale' | null
   price_list_id?: string | null
+  /** 175 */
+  sold_by_cashier_id?: string | null
   cashier_id: string | null
   register_id: string | null
   public_token: string
@@ -243,4 +259,6 @@ export interface PosSaleDetail {
   payments: PosPaymentRow[]
   cashierName: string | null
   registerCode: string | null
+  /** 175 */
+  soldByName?: string | null
 }

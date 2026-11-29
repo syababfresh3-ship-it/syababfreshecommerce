@@ -12,7 +12,8 @@ import { Plus, KeyRound, Lock, UserRound, Trash2, Unlock, Pencil, Check, X } fro
 interface Register { id: string; code: string; name: string; location: string | null; is_active: boolean; price_list_id?: string | null; outlet_id?: string | null }
 interface PriceListLite { id: string; name: string; is_active: boolean }
 interface OutletLite { id: string; code: string; name: string; type: string; is_active: boolean }
-interface Cashier { id: string; name: string; role: 'cashier' | 'manager'; is_active: boolean; failed_attempts: number; locked_until: string | null }
+interface Cashier { id: string; name: string; role: 'cashier' | 'manager'; is_active: boolean; failed_attempts: number; locked_until: string | null; is_sales?: boolean; profile_id?: string | null }
+interface TeamAccount { id: string; full_name: string | null; email: string | null }
 interface Staff { profile_id: string; is_active: boolean; profiles: { email: string | null; is_admin: boolean } | null }
 
 async function api(url: string, init?: RequestInit) {
@@ -28,6 +29,8 @@ const toggleCls = (on: boolean) => `h-8 px-3 rounded-md text-xs font-semibold bo
 export function PosCashiersClient() {
   const [registers, setRegisters] = useState<Register[]>([])
   const [cashiers, setCashiers] = useState<Cashier[]>([])
+  const [team, setTeam] = useState<TeamAccount[]>([])   // 175: akaun team untuk pautan PIN ↔ akaun (pemilik pelanggan / komisen)
+  useEffect(() => { fetch('/api/admin/team').then(r => r.ok ? r.json() : { staff: [] }).then(j => setTeam((j.staff ?? []).map((x: { id: string; full_name: string | null; email: string | null }) => ({ id: x.id, full_name: x.full_name, email: x.email })))).catch(() => {}) }, [])
   const [staff, setStaff] = useState<Staff[]>([])
   const [lists, setLists] = useState<PriceListLite[]>([])
   const [outlets, setOutlets] = useState<OutletLite[]>([])
@@ -82,7 +85,13 @@ export function PosCashiersClient() {
             return (
               <li key={c.id} className="py-2 flex flex-wrap items-center gap-2 text-sm">
                 {c.role === 'manager' ? <Lock className="h-4 w-4 text-gray-700" /> : <UserRound className="h-4 w-4 text-gray-400" />}
-                <span className="font-semibold flex-1">{c.name} <span className="text-xs font-normal text-gray-400">{c.role}{locked ? ' · locked' : ''}</span></span>
+                <span className="font-semibold flex-1">{c.name} <span className="text-xs font-normal text-gray-400">{c.role}{locked ? ' · locked' : ''}{c.is_sales ? ' · sales team' : ''}</span></span>
+                {/* 175: sales team flag + linked team account (customer owner / commission) */}
+                <label className="inline-flex items-center gap-1 text-xs text-gray-600"><input type="checkbox" checked={!!c.is_sales} onChange={e => run(() => api('/api/admin/pos/cashiers', { method: 'PATCH', body: JSON.stringify({ id: c.id, is_sales: e.target.checked }) }), 'Updated')} className="h-3.5 w-3.5 accent-gray-800" /> Sales</label>
+                <select value={c.profile_id ?? ''} onChange={e => run(() => api('/api/admin/pos/cashiers', { method: 'PATCH', body: JSON.stringify({ id: c.id, profile_id: e.target.value || null }) }), 'Account linked')} className="h-8 px-2 rounded-md border border-gray-300 text-xs bg-white max-w-[170px]" title="Team account linked to this PIN (customer owner & commission)">
+                  <option value="">No account</option>
+                  {team.map(t => <option key={t.id} value={t.id}>{t.full_name || t.email || t.id.slice(0, 8)}</option>)}
+                </select>
                 <button type="button" onClick={() => run(() => api('/api/admin/pos/cashiers', { method: 'PATCH', body: JSON.stringify({ id: c.id, role: c.role === 'manager' ? 'cashier' : 'manager' }) }), 'Role changed')} className={BTN}>{c.role === 'manager' ? 'Make cashier' : 'Make manager'}</button>
                 <button type="button" onClick={() => { const pin = prompt(`New PIN for ${c.name} (4–6 digits):`); if (pin) run(() => api('/api/admin/pos/cashiers', { method: 'PATCH', body: JSON.stringify({ id: c.id, pin }) }), 'PIN reset') }} className={BTN}><KeyRound className="h-3.5 w-3.5" /> Reset PIN</button>
                 {locked && <button type="button" onClick={() => run(() => api('/api/admin/pos/cashiers', { method: 'PATCH', body: JSON.stringify({ id: c.id, unlock: true }) }), 'Unlocked')} className={BTN}><Unlock className="h-3.5 w-3.5" /> Unlock</button>}
