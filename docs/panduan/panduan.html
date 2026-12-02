@@ -55,7 +55,7 @@ th { font-size: 9.5pt; text-transform: uppercase; letter-spacing: .04em; color: 
 <li>Pelanggan borong: tick <span class="kbd">Wholesale prices</span>. Pelanggan yang sudah ditanda borong dalam CRM akan tertick sendiri.</li>
 <li>Tekan <span class="kbd">Use …</span>.</li>
 </ol>
-<div class="callout warn"><b>Kotak kuning “already has an open order”.</b> Pelanggan itu ada pesanan belum selesai. Jangan buat jualan baru. Kalau dia datang ambil barang, ambil bayaran di <b>Sales › Pickups waiting</b> atau <b>Sales › Deliveries</b>.</div>
+<div class="callout warn"><b>Kotak kuning “already has an open order”.</b> Pelanggan itu ada pesanan belum selesai. Jangan buat jualan baru. Kalau dia datang ambil barang, ambil bayaran di <b>Sales › Pickups waiting</b>. Pesanan hantar yang belum bayar ditanda di <b>Admin › Orders</b>.</div>
 <p class="sub">Pelanggan baharu yang anda masukkan dengan PIN anda akan jadi pelanggan anda secara kekal. Hanya manager boleh tukar pemilik.</p>
 </div>
 <figure style="margin:0;width:150px"><img class="phone" src="v1-customer.png" alt=""><figcaption>Sheet Customer di telefon: nama, telefon, Wholesale prices, pelanggan sedia ada muncul di bawah.</figcaption></figure>
@@ -105,15 +105,14 @@ th { font-size: 9.5pt; text-transform: uppercase; letter-spacing: .04em; color: 
 <ol class="steps">
 <li>Tekan <span class="kbd">Send invoice + bank details + pay link</span>. WhatsApp terbuka di telefon anda dengan mesej siap: invois, akaun Maybank, DuitNow QR dan pautan bayar online. Semak, kemudian hantar.</li>
 <li>COD atau sudah bayar: tekan <span class="kbd">Send confirmation + invoice</span>.</li>
-<li>Bila slip bank sampai: <b>Sales › Deliveries</b> → tekan pesanan → masukkan rujukan slip → <span class="kbd">Mark paid — slip received</span>.</li>
-<li>Bayaran melalui pautan online tanda sendiri. Tak perlu Mark paid.</li>
+<li>Bila slip bank sampai: buka <b>Admin › Orders</b> (shop.syababfresh.my/admin/orders) → tekan pesanan → di bahagian bayaran, tukar <b>Status</b> kepada <span class="kbd">Paid</span>. Simpan slip dalam chat WhatsApp pelanggan.</li>
+<li>Bayaran melalui pautan online tanda sendiri. Tak perlu tanda Paid.</li>
 <li>Tekan <span class="kbd">New sale</span> untuk pelanggan seterusnya.</li>
 </ol>
-<div class="callout warn"><b>Jangan tekan Mark paid sebelum nampak slip atau notifikasi bank.</b> Pesanan yang ditanda paid akan dibungkus dan dihantar.</div>
+<div class="callout warn"><b>Jangan tanda Paid sebelum nampak slip atau notifikasi bank.</b> Pesanan yang ditanda Paid akan dibungkus dan dihantar.</div>
 <div class="phones" style="margin-top:12px">
 <figure><img class="phone" src="05-m-deliver-done-top.png" alt=""><figcaption>Skrin siap: nombor pesanan, status, barang.</figcaption></figure>
 <figure><img class="phone" src="06-m-deliver-done-bottom.png" alt=""><figcaption>Butang WhatsApp dan pautan.</figcaption></figure>
-<figure><img class="phone" src="07-m-deliveries-sheet-markpaid.png" alt=""><figcaption>Sales › Deliveries: Mark paid bila slip sampai.</figcaption></figure>
 </div>
 
 <h2>6. Borong: harga, diskaun, mata</h2>
@@ -147,20 +146,20 @@ th { font-size: 9.5pt; text-transform: uppercase; letter-spacing: .04em; color: 
 <tr><td>Semak kotak kuning pesanan terbuka, ambil bayaran pada pesanan sedia ada.</td><td>Key in pesanan yang sama dua kali, atau di POS dan Quick Order serentak.</td></tr>
 <tr><td>Guna Deliver untuk pesanan hantar.</td><td>Guna Pay at pickup untuk pesanan yang sebenarnya perlu dihantar.</td></tr>
 <tr><td>Hantar invois dan butiran bank melalui butang WhatsApp.</td><td>Taip nombor akaun sendiri atau janji harga lain dari sistem.</td></tr>
-<tr><td>Mark paid hanya selepas nampak slip atau notifikasi bank.</td><td>Mark paid ikut cakap pelanggan.</td></tr>
+<tr><td>Tanda Paid hanya selepas nampak slip atau notifikasi bank.</td><td>Tanda Paid ikut cakap pelanggan.</td></tr>
 <tr><td>Diskaun borong dalam had RM5 sekarton.</td><td>Ubah harga unit sendiri. Hanya manager boleh.</td></tr>
 <tr><td>Beritahu kaunter bila barang borong habis supaya ditanda Habis.</td><td>Terima pesanan untuk barang yang sudah ditanda Habis.</td></tr>
 <tr><td>Tekan New sale selepas setiap pelanggan.</td><td>Sambung tiket pelanggan lama untuk pelanggan baharu.</td></tr>
 </table>
 
 <h2>9. Soalan lazim</h2>
-<p><b>Pelanggan bayar online tapi masih “Unpaid”?</b> Tunggu beberapa minit. Kalau masih tidak berubah, hubungi admin dengan nombor pesanan. Jangan Mark paid sendiri.</p>
+<p><b>Pelanggan bayar online tapi masih “Unpaid”?</b> Tunggu beberapa minit. Kalau masih tidak berubah, hubungi admin dengan nombor pesanan. Jangan tanda Paid sendiri.</p>
 <p><b>Bank pelanggan down masa FPX?</b> Minta cuba bank lain, DuitNow QR, atau pindahan bank ikut invois. Pesanan kekal terbuka.</p>
 <p><b>Salah pelanggan atau salah barang selepas simpan?</b> Beritahu admin untuk batalkan di Admin › Orders. Jangan buat pesanan kedua tanpa batalkan yang pertama.</p>
-<p><b>Nak tengok semula barang yang dipesan?</b> Sales › Deliveries → tekan pesanan. Senarai barang, alamat dan nota ada di situ.</p>
+<p><b>Nak tengok semula barang yang dipesan?</b> Admin › Orders → tekan pesanan. Senarai barang, alamat dan nota ada di situ.</p>
 
 <h2>10. Video</h2>
-<p>Dua video pendek paparan telefon, dalam folder yang sama dengan PDF ini: <b>pos-team-sale-video-mobile.mp4</b> (30 saat: pelanggan → Wholesale → Deliver → hantar invois) dan <b>pos-team-sale-video-markpaid.mp4</b> (8 saat: Sales › Deliveries → Mark paid).</p>
+<p>Satu video pendek paparan telefon, dalam folder yang sama dengan PDF ini: <b>pos-team-sale-video-mobile.mp4</b> (30 saat: pelanggan → Wholesale → Deliver → hantar invois).</p>
 
-<p class="foot">Soalan: hubungi admin. Dokumen ini dijana dari sistem pada 29 Nov 2026; skrin mungkin sedikit berbeza selepas kemas kini.</p>
+<p class="foot">Soalan: hubungi admin. Dokumen ini dijana dari sistem pada 29 Nov 2026, dikemas kini 30 Nov 2026; skrin mungkin sedikit berbeza selepas kemas kini.</p>
 </body></html>

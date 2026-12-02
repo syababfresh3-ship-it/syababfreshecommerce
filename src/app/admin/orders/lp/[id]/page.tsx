@@ -12,6 +12,7 @@ import { ResellerInvoiceActions } from './reseller-invoice-actions'
 import { ResellerDeliveryEdit } from './reseller-delivery-edit'
 import { PaymentDropdown } from '../../order-dropdowns'
 import { CodBlockButton } from '@/components/admin/cod-block-button'
+import { classifyLpSource } from '@/lib/admin-order-filters'
 
 const statusCls: Record<string, string> = {
   pending:    'bg-yellow-50 text-yellow-700 border-yellow-200',
@@ -120,8 +121,10 @@ export default async function LpOrderDetailPage({ params }: { params: Promise<{ 
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-gray-500">Status</span>
-                {order.source === 'reseller' ? (
-                  // Order borong dikeyin staf (tiada webhook CHIP) → bayaran ditanda manual di sini / page Borong.
+                {order.source === 'reseller' || classifyLpSource(order.source).isManual ? (
+                  // Order dikeyin staf (borong / Quick Order / POS Deliver 'whatsapp-<nama>') tiada webhook CHIP → bayaran
+                  // ditanda manual di sini (borong: juga page Borong). Kad POS Sales › Deliveries dibuang 30 Nov 2026 —
+                  // team sale (semua ada akses admin) tanda slip bank di sini.
                   <PaymentDropdown orderId={order.id} currentStatus={order.payment_status ?? 'unpaid'} paymentMethod={order.payment_method} isLp allowManual />
                 ) : (
                   <span className={`font-semibold ${isPaid ? 'text-green-600' : 'text-amber-600'}`}>

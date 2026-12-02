@@ -28,7 +28,7 @@ const PAID_TILES: { m: PaidMethod; label: string; icon: React.ElementType }[] = 
 ]
 export const DELIVER_PAY_LABEL: Record<string, string> = { bank_transfer: 'Bank transfer', cod: 'COD (cash on delivery)', cash: 'Cash', duitnow_qr: 'DuitNow QR', card_terminal: 'Card (terminal)', ewallet_terminal: 'E-wallet (terminal)', fpx: 'FPX / online', ewallet: 'E-wallet (online)', paylink: 'Pay link (online)', bank: 'Bank transfer' }
 
-/** Kad ringkasan pesanan — dikongsi borang Deliver, skrin siap & sheet Deliveries. */
+/** Kad ringkasan pesanan — dikongsi borang Deliver & skrin siap. */
 export function OrderItemsCard({ items, subtotal, discount, deliveryFee, total, title = 'Order', compact = false }: { items: DeliverItem[]; subtotal: number; discount: number; deliveryFee: number | null; total: number | null; title?: string; compact?: boolean }) {
   return (
     <div className="rounded-2xl bg-white border border-gray-200 overflow-hidden">
@@ -109,7 +109,7 @@ export function DeliverView({ onBack, onDone, onPinRequired }: { onBack: () => v
         address: address.trim(), postcode: postcode.trim(), notes: notes.trim(), items, cash_recorded: !!j.cash_recorded,
       })
     } catch {
-      toast.error('No connection — the order may or may not have been saved. Check Sales › Deliveries before saving it again.', { duration: 10_000 })
+      toast.error('No connection — the order may or may not have been saved. Check Admin › Orders before saving it again.', { duration: 10_000 })
     } finally { setBusy(false) }
   }
 
@@ -157,7 +157,7 @@ export function DeliverView({ onBack, onDone, onPinRequired }: { onBack: () => v
               </button>
             ))}
           </div>
-          {kind === 'bank_transfer' && <p className="text-[13px] text-gray-600">Saved <span className="font-black text-gray-900">unpaid</span>. Next screen: send the invoice, bank details, DuitNow QR and an online pay link on WhatsApp. When the slip arrives, mark it paid under Sales › Deliveries.</p>}
+          {kind === 'bank_transfer' && <p className="text-[13px] text-gray-600">Saved <span className="font-black text-gray-900">unpaid</span>. Next screen: send the invoice, bank details, DuitNow QR and an online pay link on WhatsApp. When the slip arrives, mark it paid in Admin › Orders (open the order, Payment status → Paid).</p>}
           {kind === 'cod' && <p className="text-[13px] text-gray-600">Customer pays the rider on delivery. Saved <span className="font-black text-gray-900">unpaid</span>; admin marks it paid after delivery as usual.</p>}
           {kind === 'paid_now' && (
             <>
@@ -191,7 +191,7 @@ const copy = async (text: string, what: string) => {
   try { await navigator.clipboard.writeText(text); toast.success(`${what} copied`) } catch { toast.error('Copy failed — long-press the link instead') }
 }
 
-/** Butang kongsi pelanggan (WhatsApp wa.me di peranti staf + salin pautan) — dikongsi skrin siap & sheet Deliveries. */
+/** Butang kongsi pelanggan (WhatsApp wa.me di peranti staf + salin pautan) — skrin siap Deliver. */
 export function CustomerLinks({ o }: { o: WaOrderRef }) {
   const waBtn = 'h-12 rounded-xl bg-white border border-gray-200 text-[13px] font-bold inline-flex items-center justify-center gap-1.5 px-3'
   return (
@@ -235,7 +235,7 @@ export function DeliverDoneView({ order, onNew }: { order: DeliverDone; onNew: (
         </div>
         <OrderItemsCard items={order.items} subtotal={order.subtotal} discount={order.discount} deliveryFee={order.delivery_fee} total={order.total} />
         <CustomerLinks o={ref} />
-        <p className="rounded-2xl bg-white border border-gray-200 p-3 text-[12px] text-gray-600 inline-flex items-start gap-2 w-full"><ClipboardList className="h-4 w-4 mt-0.5 shrink-0" /><span>The order is now in Admin › Orders for packing and courier booking.{!paid && !cod ? ' Once the customer pays, mark it paid under Sales › Deliveries (online payments mark themselves).' : ''}</span></p>
+        <p className="rounded-2xl bg-white border border-gray-200 p-3 text-[12px] text-gray-600 inline-flex items-start gap-2 w-full"><ClipboardList className="h-4 w-4 mt-0.5 shrink-0" /><span>The order is now in Admin › Orders for packing and courier booking.{!paid && !cod ? ' Once the customer pays, mark it paid there (open the order, Payment status → Paid; online payments mark themselves).' : ''}</span></p>
         <button type="button" onClick={onNew} className="w-full h-14 rounded-2xl text-white text-[16px] font-extrabold inline-flex items-center justify-center gap-2" style={{ background: '#E11D2A' }}><Plus className="h-5 w-5" /> New sale</button>
       </div>
     </div>

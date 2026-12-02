@@ -123,16 +123,3 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ ok: true, id: r.id, order_number: r.order_number, total: r.total, delivery_fee: r.delivery_fee, payment_method: kind === 'paid_now' ? method : kind, payment_status: r.payment_status, cash_recorded: cashRecorded, phone }, { status: 201 })
 }
-
-/** Pesanan penghantaran terbuka yang dibuat dari POS / Quick Order (30 hari) — tab Sales › Deliveries. */
-export async function GET() {
-  const auth = await requirePos()
-  if (auth.forbidden) return auth.forbidden
-  const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
-  const { data, error } = await auth.supabase!.from('lp_guest_orders')
-    .select('id, order_number, name, phone, email, total, delivery_fee, discount, payment_method, payment_status, status, source, staff_name, created_at, postcode, address, notes, items, product_name, variant_name, quantity, unit_price')
-    .is('page_id', null).eq('delivery_method', 'delivery').in('status', ['pending', 'confirmed']).gte('created_at', since)
-    .order('created_at', { ascending: false }).limit(200)
-  if (error) return NextResponse.json({ orders: [], error: error.message }, { status: 500 })
-  return NextResponse.json({ orders: data ?? [] })
-}

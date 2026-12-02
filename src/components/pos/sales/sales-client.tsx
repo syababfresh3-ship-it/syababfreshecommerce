@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Printer, MessageCircle, Ban, RefreshCw, ChevronLeft, ChevronRight, Clock, Handshake, Wallet } from 'lucide-react'
 import { TenderSheet } from '@/components/pos/sales/tender-sheet'
-import { DeliveriesList } from '@/components/pos/sales/deliveries-list'
 import { PosSheet } from '@/components/pos/sheet'
 import { PinPad } from '@/components/pos/pin-pad'
 import { usePosSession } from '@/lib/stores/pos-session'
@@ -33,10 +32,9 @@ export function SalesClient() {
   const [voidMode, setVoidMode] = useState<null | 'reason' | 'pin'>(null)
   const [reason, setReason] = useState('')
   const [allRegisters, setAllRegisters] = useState(false)
-  const [deliverTick, setDeliverTick] = useState(0)   // muat semula senarai Deliveries bersama load()
 
   const load = useCallback(async () => {
-    setLoading(true); setDeliverTick(t => t + 1)
+    setLoading(true)
     try {
       const reg = !allRegisters && registerId ? `&register=${registerId}` : ''
       const [a, b, c, d] = await Promise.all([fetch(`/api/pos/sales?date=${date}${reg}`), fetch(`/api/pos/report?date=${date}${reg}`), fetch('/api/pos/sales?pending=1'), fetch('/api/pos/sales?credit=1')])
@@ -124,7 +122,6 @@ export function SalesClient() {
 
       {pickups.length > 0 && openList(`Pickups waiting (${pickups.length})`, pickups, 'pickup')}
       {credits.length > 0 && openList(`Credit outstanding (${credits.length})`, credits, 'credit')}
-      <DeliveriesList refreshKey={deliverTick} />
 
       <ul className="rounded-2xl bg-white border border-gray-200 divide-y divide-gray-100 overflow-hidden">
         {rows.length === 0 && !loading && <li className="p-8 text-center text-[13px] text-gray-400">No sales on this date.</li>}
