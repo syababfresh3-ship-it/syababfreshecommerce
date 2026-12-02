@@ -148,7 +148,12 @@ export async function buildPosCatalog(sb: SB, opts: { registerId?: string | null
     const explicit = productSetting?.sell_by_weight ? (productSetting.price_per_kg != null ? n(productSetting.price_per_kg) : derived) : null
     const global = posSettings.openWeightAll && !productSetting?.sell_by_weight ? (productSetting?.price_per_kg != null ? n(productSetting.price_per_kg) : derived) : null
     const basePerKg = explicit ?? global
-    const perKg = basePerKg != null ? (listPerKg(p.id) ?? basePerKg) : null   // senarai harga hanya menindih, tak mencipta item timbang
+    // Senarai harga hanya menindih, tak mencipta item timbang. Keutamaan: baris harga/kg senarai → harga varian "1kg"
+    // DALAM senarai (By weight = harga 1kg; dulu guna harga kedai varian 1kg walaupun pek 1kg ditindih — Promo Bangi
+    // tunjuk 1kg RM9.90 tapi By weight RM13.90/kg, pemilik 29 Nov 2026) → tetapan/terbitan kedai.
+    const oneKg = variants.find(v => ONE_KG.test(v.name))
+    const listOneKg = oneKg ? listPrice(p.id, oneKg.id) : null
+    const perKg = basePerKg != null ? (listPerKg(p.id) ?? listOneKg ?? basePerKg) : null
     if (perKg != null && perKg > 0) {
       items.push({
         key: `${p.id}:kg`, ...base, variantId: null,
