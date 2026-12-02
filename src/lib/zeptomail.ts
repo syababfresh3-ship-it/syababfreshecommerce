@@ -285,8 +285,26 @@ export async function sendDeliveryStatusEmail(params: {
   orderNumber: string
   status: string
   orderId?: string   // optional — LP guest orders tiada halaman /orders, jadi butang disorok
+  pickup?: boolean   // order ambil sendiri: delivering = "sedia diambil", delivered = "telah diambil" (POS › Pickups, 29 Nov 2026)
 }) {
   type StatusConfig = { subject: string; headline: string; message: string; badgeText: string; badgeColor: string }
+
+  const pickupConfigs: Record<string, StatusConfig> = {
+    delivering: {
+      subject:    `Pesanan ${params.orderNumber} Sedia Diambil`,
+      headline:   'Pesanan Sedia Diambil 🛍️',
+      message:    'Pesanan anda sudah dipack dan sedia untuk diambil di kedai SyababFresh, Bangi. Sila tunjukkan nombor pesanan ini di kaunter.',
+      badgeText:  'SEDIA DIAMBIL',
+      badgeColor: '#2563eb',
+    },
+    delivered: {
+      subject:    `Pesanan ${params.orderNumber} Telah Diambil`,
+      headline:   'Pesanan Telah Diambil ✅',
+      message:    'Terima kasih! Pesanan anda telah diambil di kedai. Selamat menikmati buah segar anda.',
+      badgeText:  'SELESAI',
+      badgeColor: '#16a34a',
+    },
+  }
 
   const configs: Record<string, StatusConfig> = {
     preparing: {
@@ -312,7 +330,7 @@ export async function sendDeliveryStatusEmail(params: {
     },
   }
 
-  const cfg = configs[params.status]
+  const cfg = (params.pickup ? pickupConfigs[params.status] : undefined) ?? configs[params.status]
   if (!cfg) return
 
   const html = layout(cfg.headline, `

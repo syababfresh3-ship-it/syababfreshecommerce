@@ -18,6 +18,8 @@ import { HeldSheet, CustomItemSheet } from '@/components/pos/sell/misc-sheets'
 import { PayView, type SaleDone } from '@/components/pos/pay/pay-view'
 import { SuccessView } from '@/components/pos/pay/success-view'
 import { DeliverView, DeliverDoneView, type DeliverDone } from '@/components/pos/deliver/deliver-view'
+import { PickupsStrip, PickupsSheet } from '@/components/pos/pickups/pickups-sheet'
+import { usePickups } from '@/components/pos/use-pickups'
 import { PosSheet } from '@/components/pos/sheet'
 import { PinPad } from '@/components/pos/pin-pad'
 import { usePosTicket } from '@/lib/stores/pos-ticket'
@@ -38,6 +40,7 @@ type Sheet =
   | { type: 'discount' } | { type: 'customer'; borong?: boolean } | { type: 'held' } | { type: 'custom' } | { type: 'ticket' } | { type: 'pin' } | { type: 'points' }
   | { type: 'variants'; group: PosProductGroup }
   | { type: 'camera' }
+  | { type: 'pickups' }
 
 export function SellClient() {
   const { catalog, wholesaleActive, wholesaleReady, loading, error, refresh } = usePosCatalog()
@@ -108,6 +111,20 @@ export function SellClient() {
   // (preventDefault) dan tak "mengklik" butang pad yang kebetulan berfokus (kotak carian berfokus dikendalikan onSearchKey)
   useHidScanner(view === 'grid' && !!catalog && !storeClosed, onScan)
 
+  // Pickups (29 Nov): chip "N pickups" di header (pos-shell) ditekan dari page lain → buka sheet sebaik tiba di Sell.
+  // Sheet boleh dibuka walau kedai belum dibuka (staf semak pickup pagi sebelum shift) — tindakan tetap perlu PIN kasyer.
+  const wantPickups = usePickups(s => s.wantOpen)
+  const setWantPickups = usePickups(s => s.setWantOpen)
+  // Corak 'adjust state during render' (seperti autoCatDone di bawah) — bukan setState dalam effect; bendera store
+  // direset dalam effect selepas sheet terbuka (kemas kini sistem luar = dibenarkan).
+  if (wantPickups && view === 'grid' && sheet?.type !== 'pickups') setSheet({ type: 'pickups' })
+  useEffect(() => { if (sheet?.type === 'pickups') setWantPickups(false) }, [sheet?.type, setWantPickups])
+  const pickupsSheet = (
+    <PosSheet open={sheet?.type === 'pickups'} onClose={() => setSheet(null)} title="Pickups" side="right" wide>
+      {sheet?.type === 'pickups' && <PickupsSheet />}
+    </PosSheet>
+  )
+
   // Enter dalam carian: satu padanan tepat (barcode/sku/nama) → terus tambah (scanner HID yang menaip ke kotak ini juga);
   // semua padanan dari SATU produk berbilang saiz → buka sheet pilih saiz (selaras dengan jubin carian berkumpul).
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -145,7 +162,9 @@ export function SellClient() {
           <span className="mx-auto h-14 w-14 grid place-items-center rounded-2xl bg-gray-100"><Store className="h-7 w-7 text-gray-700" /></span>
           <div><h1 className="text-[20px] font-black">Store is closed</h1><p className="text-[14px] text-gray-500 mt-1">Open the store with your opening cash float to start selling.</p></div>
           <Link href="/pos/shift" className="h-14 rounded-2xl text-white text-[16px] font-extrabold grid place-items-center" style={{ background: '#E11D2A' }}>Open store</Link>
+          <PickupsStrip onOpen={() => setSheet({ type: 'pickups' })} />
         </div>
+        {pickupsSheet}
       </div>
     )
   }
@@ -168,6 +187,7 @@ export function SellClient() {
           <button type="button" onClick={() => setSheet({ type: 'camera' })} aria-label="Scan barcode with camera" className="h-12 w-12 grid place-items-center rounded-2xl bg-white border border-gray-200 text-gray-700"><ScanLine className="h-5 w-5" /></button>
           <button type="button" onClick={() => refresh(true)} aria-label="Refresh catalog" className="h-12 w-12 grid place-items-center rounded-2xl bg-white border border-gray-200 text-gray-600"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
         </div>
+        <PickupsStrip onOpen={() => setSheet({ type: 'pickups' })} />
         {catalog && !query && <CategoryChips catalog={catalog} value={catShown} onChange={setCat} wholesaleMode={wholesaleActive} wholesaleAvailable={!!settings?.wholesalePriceListId}
           onWholesaleOn={() => { if (ticket.customer) { ticket.setWholesale(true); toast.message('Wholesale prices on for this ticket') } else setSheet({ type: 'customer', borong: true }) }} />}
         <div className="flex-1 min-h-0 overflow-y-auto -mx-1 px-1">
@@ -200,6 +220,7 @@ export function SellClient() {
       <PosSheet open={sheet?.type === 'ticket'} onClose={() => setSheet(null)} title="Ticket">
         <div className="h-[70dvh]">{panel}</div>
       </PosSheet>
+      {pickupsSheet}
       <PosSheet open={sheet?.type === 'variants'} onClose={() => setSheet(null)} title={sheet?.type === 'variants' ? `${sheet.group.name} — choose size` : ''} wide>
         {sheet?.type === 'variants' && <VariantSheet group={sheet.group} onPick={it => { setSheet(null); pick(it) }} />}
       </PosSheet>

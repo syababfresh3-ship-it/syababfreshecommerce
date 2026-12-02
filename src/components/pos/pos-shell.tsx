@@ -3,10 +3,11 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { ShoppingBasket, Receipt, Settings, UserRound, Lock, WifiOff, CloudUpload, Loader2, TriangleAlert, PackageCheck, Store } from 'lucide-react'
+import { ShoppingBasket, Receipt, Settings, UserRound, Lock, WifiOff, CloudUpload, Loader2, TriangleAlert, PackageCheck, Store, Clock } from 'lucide-react'
 import { usePosSession } from '@/lib/stores/pos-session'
 import { usePosBootstrap } from '@/components/pos/use-pos-bootstrap'
 import { usePosShift } from '@/components/pos/use-pos-shift'
+import { usePickups, usePickupsPoll, actionableCount } from '@/components/pos/use-pickups'
 import { PosSheet } from '@/components/pos/sheet'
 import { PinPad } from '@/components/pos/pin-pad'
 
@@ -28,6 +29,11 @@ export function PosShell({ children }: { children: React.ReactNode }) {
   const { loading, error } = usePosBootstrap()
   const { registerCode, cashier, online, queueCount, migrationOk, shift, shiftLoaded } = usePosSession()
   usePosShift()   // status buka/tutup kedai untuk register ini (cip header + kunci Sell)
+  // Pickups (29 Nov): poll ringan semua order ambil sendiri yang terbuka → chip "N" di header (semua page POS);
+  // tekan → ke Sell & buka sheet Pickups. Hanya yang perlu tindakan sekarang dikira (akan datang tidak).
+  usePickupsPoll(!loading)
+  const pickupCount = actionableCount(usePickups(s => s.rows))
+  const setWantPickups = usePickups(s => s.setWantOpen)
   const [pinOpen, setPinOpen] = useState(false)
 
   return (
@@ -44,6 +50,12 @@ export function PosShell({ children }: { children: React.ReactNode }) {
         {registerCode && shiftLoaded && (
           <Link href="/pos/shift" className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-bold px-2 h-6 rounded-full shrink-0 ${shift ? 'bg-gray-900 text-white' : 'bg-amber-50 text-amber-800 border border-amber-300'}`}>
             <span className={`h-1.5 w-1.5 rounded-full ${shift ? 'bg-white' : 'bg-amber-600'}`} />{shift ? 'Open' : 'Closed'}
+          </Link>
+        )}
+        {pickupCount > 0 && (
+          <Link href="/pos/sell" onClick={() => setWantPickups(true)} aria-label={`${pickupCount} pickups waiting`} title={`${pickupCount} pickups waiting`}
+            className="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-gray-900 text-white text-[11px] font-bold shrink-0 tabular-nums">
+            <Clock className="h-3.5 w-3.5" />{pickupCount}<span className="hidden sm:inline">&nbsp;pickups</span>
           </Link>
         )}
         <nav className="flex-1 min-w-0 flex justify-center gap-0.5 sm:gap-1">
