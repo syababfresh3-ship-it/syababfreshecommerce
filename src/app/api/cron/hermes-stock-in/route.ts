@@ -8,6 +8,7 @@ import { stampHeartbeat, stampHeartbeatError } from '@/lib/cron-heartbeat'
 import { getOpsAlertConfig, queueOpsAlert } from '@/lib/ops-alerts'
 import { fetchHermesCsv, parseHermesRows, groupByInvoice, stockInMessage } from '@/lib/hermes-sheet'
 import { setAgentStatus } from '@/lib/office'
+import { recordHermesIn } from '@/lib/fruit-stock/hermes-in'
 
 // Pemantau "buah baru masuk" — sheet Hermes (log invois pembekal) disemak setiap 10 min (vercel.json).
 // Baris baharu (kunci belum dilihat) dikumpul ikut invois → satu mesej WhatsApp ke kumpulan staf melalui
@@ -67,6 +68,8 @@ export async function GET(req: Request) {
         if (r === 'queued') out.queued++
         else if (r === 'skipped') out.skipped++
       }
+      // Stok Buah (177): baris baharu → lejar in_hermes. Best-effort — cron fruit-stock-daily buat backfill penuh setiap pagi.
+      try { await recordHermesIn(admin, fresh, { persistUnmapped: false }) } catch (e) { console.error('[hermes-stock-in] lejar stok buah gagal', e instanceof Error ? e.message : e) }
       // Tanda sebagai dilihat walau amaran dimatikan — supaya bila dihidupkan nanti tak banjir baris lama.
       await save([...seen.keys, ...fresh.map(r => r.key)])
     }

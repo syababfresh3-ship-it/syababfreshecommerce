@@ -7,7 +7,8 @@
 // bukan putaran MURPATI_SESSION_IDS. Pelanggan TIDAK terlibat — ini saluran dalaman.
 //
 // Jenis: cod (COD menunggu kelulusan) · payment (bayaran CHIP gagal/luput)
-//        · cron (cron senyap) · stock (stok rendah) · stock_in (buah baru masuk, sheet Hermes) · wholesale (harga/stok borong, 29 Nov). Tetapan di app_settings
+//        · cron (cron senyap) · stock (stok rendah) · stock_in (buah baru masuk, sheet Hermes) · wholesale (harga/stok borong, 29 Nov)
+//        · stock_daily (ringkasan stok buah pagi, 3 Dis — lib/fruit-stock/report). Tetapan di app_settings
 //        (UI: /admin/settings/whatsapp → "Amaran operasi"):
 //   ops_alert_enabled     on|off (lalai off)
 //   ops_alert_session_id  sess_… (nombor gateway penghantar)
@@ -25,7 +26,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getAppSettings } from '@/lib/app-settings'
 import { SHOP_ORIGIN } from '@/lib/kurma-host'
 
-export type OpsAlertKind = 'cod' | 'payment' | 'cron' | 'stock' | 'stock_in' | 'wholesale'
+export type OpsAlertKind = 'cod' | 'payment' | 'cron' | 'stock' | 'stock_in' | 'wholesale' | 'stock_daily'
 
 export const OPS_ALERT_KINDS: { key: OpsAlertKind; label: string; desc: string }[] = [
   { key: 'cod', label: 'COD menunggu kelulusan', desc: 'Order COD (LP / pesanan pertama ahli) yang perlu diluluskan admin' },
@@ -34,6 +35,7 @@ export const OPS_ALERT_KINDS: { key: OpsAlertKind; label: string; desc: string }
   { key: 'stock', label: 'Stok rendah', desc: 'Produk aktif dengan stok pada atau di bawah ambang' },
   { key: 'stock_in', label: 'Buah baru masuk (sheet Hermes)', desc: 'Baris invois pembekal baharu dalam sheet Hermes, satu mesej setiap invois, disemak setiap 10 minit' },
   { key: 'wholesale', label: 'Harga & stok borong', desc: 'Bila admin hantar harga borong ke POS (buah dari sheet Hermes / kurma), buah borong baharu dicipta, atau produk borong ditanda Habis / Jual semula' },
+  { key: 'stock_daily', label: 'Stok buah pagi (ringkasan harian)', desc: 'Setiap pagi 07:00: baki & cover setiap jenis buah, buah yang akan habis, keluar semalam ikut saluran, buah belum dikira — dari Admin › Stok Buah (migration 177)' },
 ]
 const KIND_SET = new Set<string>(OPS_ALERT_KINDS.map(k => k.key))
 

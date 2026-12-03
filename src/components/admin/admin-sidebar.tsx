@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Ban, LayoutDashboard, Package, ShoppingBag, Users, Tag, BarChart2, Image, MapPin, FolderOpen, LogOut, RotateCcw, ChevronRight, ChevronDown, CreditCard, Truck, Megaphone, MessageSquare, MessageCircle, Settings2, Globe, Shield, BookOpen, Store, Inbox, Bot, Calculator, TrendingUp, BellRing, Star, Database, PanelTop, Gift, Box, ExternalLink, Link2, FileText, Receipt, Kanban, ClipboardList, Handshake, Share2 } from 'lucide-react'
+import { Ban, LayoutDashboard, Package, ShoppingBag, Users, Tag, BarChart2, Image, MapPin, FolderOpen, LogOut, RotateCcw, ChevronRight, ChevronDown, CreditCard, Truck, Megaphone, MessageSquare, MessageCircle, Settings2, Globe, Shield, BookOpen, Store, Inbox, Bot, Calculator, TrendingUp, BellRing, Star, Database, PanelTop, Gift, Box, ExternalLink, Link2, FileText, Receipt, Kanban, ClipboardList, Handshake, Share2, Boxes } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useCartStore } from '@/lib/stores/cart'
 import { kurmaPath } from '@/lib/kurma-host'
@@ -79,6 +79,7 @@ const sections: Section[] = [
       { href: '/admin/quick-order', label: 'Quick Order', icon: MessageSquare },
       { href: '/admin/orders',      label: 'Orders',      icon: ShoppingBag },
       { href: '/admin/sales-report', label: 'Jualan Sales & Borong', icon: BarChart2 },   // laporan ikut staf sales & pelanggan borong
+      { href: '/admin/stok-buah',   label: 'Stok Buah',   icon: Boxes },   // stok induk per jenis buah (migration 177, docs/plan-stok-buah.md)
       { href: '/admin/shipping',    label: 'Shipping',    icon: Truck },
       { href: '/admin/refunds',     label: 'Refund',      icon: RotateCcw, badge: 'refunds' },
       { href: '/admin/cod-block',   label: 'Sekat COD',   icon: Ban },   // senarai sekat COD (migration 174)
