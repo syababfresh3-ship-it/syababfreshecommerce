@@ -57,8 +57,14 @@ export function parseFruitCsv(csv: string): FruitRow[] {
 /** Token nama untuk padanan automatik (sinonim BM/EN dinormalkan). */
 export function nameTokens(s: string): Set<string> {
   const syn: Record<string, string> = { epal: 'apple', oren: 'orange', ceri: 'cherry', kesemak: 'persimmon', 'pisang': 'pisang', kaki: 'kaki', hijau: 'green', merah: 'red' }
-  return new Set(s.toLowerCase().replace(/[()\[\]·,/]/g, ' ').replace(/\bborong\b/g, '').split(/\s+/).map(t => t.replace(/[^a-z0-9.]/g, '')).filter(t => t.length > 1 && t !== 'biji' && t !== 'ctn' && t !== 'kg' && t !== 'bakul').map(t => syn[t] ?? t))
+  return new Set(s.toLowerCase().replace(/[()\[\]·,/]/g, ' ').replace(/\bborong\b/g, '').split(/\s+/).map(t => t.replace(/[^a-z0-9.]/g, ''))
+    .filter(t => t.length > 1 && !STOP_TOKENS.has(t) && !/^\d+(\.\d+)?(kg|g|x\d+|biji|pcs|pack|pek)?$/.test(t)).map(t => syn[t] ?? t))
 }
+// Kata henti: negara/asal, kata sifat & unit — bukan identiti buah. Tanpa ini "Aprikot South Africa" dipadankan ke
+// "Ceri South Africa Borong" (2 token sepunya) dan harga salah dihantar ke POS (ditemui 3 Dis 2026, cron borong-fruit-sync).
+const STOP_TOKENS = new Set(['biji', 'ctn', 'kg', 'bakul', 'kotak', 'box', 'pack', 'pek', 'loose', 'sahkan', 'south', 'africa', 'usa', 'us', 'america', 'amerika',
+  'australia', 'aust', 'china', 'cn', 'egypt', 'mesir', 'peru', 'nz', 'zealand', 'new', 'chile', 'korea', 'japan', 'jepun', 'thailand', 'thai', 'malaysia', 'rompin',
+  'perlis', 'turki', 'turkey', 'uzbek', 'import', 'imported', 'premium', 'fresh', 'segar', 'gred', 'grade', 'size', 'saiz', 'jumbo', 'besar', 'kecil', 'small', 'large', 'medium', 'xl', 'xxl', 'the', 'dan', 'and'])
 
 /** Cadangan kategori untuk produk buah borong baharu, ikut kata kunci nama. */
 export function suggestCategorySlug(name: string): string {

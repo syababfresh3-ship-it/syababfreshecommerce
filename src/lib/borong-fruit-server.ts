@@ -58,12 +58,15 @@ export async function listFruitProducts(sb: SB): Promise<FruitProduct[]> {
 export function suggestFruitMap(rows: FruitRow[], products: FruitProduct[], existing: Record<string, FruitMap>): Record<string, FruitMap> {
   const map: Record<string, FruitMap> = { ...existing }
   const cands = products.flatMap(p => (p.variants.length ? p.variants.map(v => ({ p, v })) : [{ p, v: null as FruitVariant | null }]))
+  const head = (s: string) => nameTokens(s).values().next().value ?? ''   // token pertama = buah utama ("strawberry", "apple")
   for (const r of rows) {
     const k = fruitRowKey(r)
     if (map[k]) continue
-    const want = nameTokens(r.name); const ctn = nameTokens(r.carton)
+    const want = nameTokens(r.name); const ctn = nameTokens(r.carton); const rowHead = head(r.name)
     let best: { score: number; p: FruitProduct; v: FruitVariant | null }[] = []
     for (const c of cands) {
+      // Buah utama mesti sama: "Strawberry Egypt" ≠ "Apple Strawberry Borong" walau kongsi token (3 Dis 2026)
+      if (rowHead && head(c.p.name) !== rowHead) continue
       const have = nameTokens(c.p.name); let score = 0
       for (const t of want) if (have.has(t)) score++
       if (c.v) { const vt = nameTokens(c.v.name); for (const t of ctn) if (vt.has(t)) score += 0.5; for (const t of want) if (vt.has(t)) score += 0.25 }

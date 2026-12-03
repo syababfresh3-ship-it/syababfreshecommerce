@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic'
 //      { action: 'create', name, categoryId }   → cipta produk "<nama> Borong" + varian karton, padankan
 //      { action: 'toggle', productId, hidden }   → suis Jual/Habis: sorok/tunjuk produk di POS (pos_product_settings.is_hidden)
 //      { action: 'broadcast' } / { action: 'preview' } → senarai penuh harga borong ke grup staf / teks sahaja
+// Automatik: cron /api/cron/borong-fruit-sync (setiap 2 jam) buat fetch → cipta baris baharu → push → WA bila ada perubahan (3 Dis 2026).
 import { NextResponse } from 'next/server'
 import { revalidateTag } from 'next/cache'
 import { requireAdmin } from '@/lib/supabase/require-admin'
