@@ -5,13 +5,15 @@ export const maxDuration = 60
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { stampHeartbeat, stampHeartbeatError } from '@/lib/cron-heartbeat'
-import { getOpsAlertConfig, queueOpsAlert, opsCronText, opsStockText } from '@/lib/ops-alerts'
+import { getOpsAlertConfig, queueOpsAlert, opsCronText, opsStockText, opsWaOfficialText } from '@/lib/ops-alerts'
 import { setAgentStatus } from '@/lib/office'
 
 // Pemeriksa amaran operasi (lib/ops-alerts) — Vercel cron setiap 15 min (vercel.json).
 //  1) Cron senyap: peraturan sama dengan dashboard admin & laporan harian (senyap > 3× selang
 //     jangkaan); satu mesej untuk semua job yang baru/masih senyap, ulang setiap 6 jam per job.
 //  2) Stok rendah: produk aktif (batch belum luput + variant aktif) ≤ ambang; ulang 24 jam per produk.
+//  3) WhatsApp Official gagal (3 Dis 2026): tanya app manage GET /api/sync/wa-health (x-sync-secret) — mesej tracking/POD yang Meta
+//     tolak (deliveryState failed, cth 131042 isu bayaran) ≥ 3 dalam 2 jam atau ≥ 10 dalam 24 jam → satu mesej, ulang 6 jam.
 // COD menunggu kelulusan & bayaran gagal dihantar terus dari laluan order/webhook, bukan di sini.
 // Dilindungi CRON_SECRET (Bearer). Idempoten.
 const JOB = 'ops-alerts'
@@ -100,6 +102,18 @@ export async function GET(req: Request) {
       }
     }
 
+    // ── 3) WhatsApp Official gagal (manage) ──
+    if (cfg.kinds.has('wa_official')) {
+      try {
+        const h = await fetchManageWaHealth()
+        if (h && (h.failed2h >= 3 || h.failed24h >= 10)) {
+          const topCode = h.byCode[0]?.code ?? 'x'
+          const r = await queueOpsAlert('wa_official', opsWaOfficialText(h), { dedupeKey: `code:${topCode}`, repeatMs: CRON_REPEAT_MS })
+          Object.assign(out, { waOfficial: { failed2h: h.failed2h, failed24h: h.failed24h, alert: r } })
+        } else if (h) Object.assign(out, { waOfficial: { failed2h: h.failed2h, failed24h: h.failed24h } })
+      } catch (e) { console.error('[ops-alerts] wa-health manage gagal', e instanceof Error ? e.message : e) }
+    }
+
     await stampHeartbeat(admin, JOB)
     await setAgentStatus(admin, { agent: 'nurul', state: 'idle', task: 'Siap: Amaran operasi: semak cron senyap & stok rendah' })
     return NextResponse.json({ ok: true, ...out })
@@ -108,4 +122,19 @@ export async function GET(req: Request) {
     await setAgentStatus(admin, { agent: 'nurul', state: 'idle', task: 'Gagal: Amaran operasi: semak cron senyap & stok rendah' })
     return NextResponse.json({ ok: false, error: String((e as Error)?.message ?? e) }, { status: 500 })
   }
+}
+
+/** GET manage /api/sync/wa-health (x-sync-secret) — null bila tidak dikonfigurasi / gagal. */
+async function fetchManageWaHealth(): Promise<{ failed2h: number; failed24h: number; pending: number; autoOfficial: boolean; byCode: { code: string; title: string; count: number }[]; lastFailedAt: string | null } | null> {
+  const secret = process.env.SYNC_SECRET ?? ''
+  if (!secret) return null
+  const base = (process.env.OPS_APP_URL ?? 'https://manage.syababfresh.my').replace(/\/$/, '')
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15_000)
+  try {
+    const res = await fetch(`${base}/api/sync/wa-health`, { headers: { 'x-sync-secret': secret }, signal: ctl.signal, cache: 'no-store' })
+    if (!res.ok) return null
+    const j = await res.json() as { ok?: boolean; failed2h?: number; failed24h?: number; pending?: number; autoOfficial?: boolean; byCode?: { code: string; title: string; count: number }[]; lastFailedAt?: string | null }
+    if (!j.ok) return null
+    return { failed2h: j.failed2h ?? 0, failed24h: j.failed24h ?? 0, pending: j.pending ?? 0, autoOfficial: !!j.autoOfficial, byCode: j.byCode ?? [], lastFailedAt: j.lastFailedAt ?? null }
+  } finally { clearTimeout(t) }
 }

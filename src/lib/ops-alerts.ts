@@ -8,7 +8,8 @@
 //
 // Jenis: cod (COD menunggu kelulusan) · payment (bayaran CHIP gagal/luput)
 //        · cron (cron senyap) · stock (stok rendah) · stock_in (buah baru masuk, sheet Hermes) · wholesale (harga/stok borong, 29 Nov)
-//        · stock_daily (ringkasan stok buah pagi, 3 Dis — lib/fruit-stock/report). Tetapan di app_settings
+//        · stock_daily (ringkasan stok buah pagi, 3 Dis — lib/fruit-stock/report) · gateway (nombor gateway putus/log keluar, 3 Dis)
+//        · wa_official (Meta Official gagal tracking/POD dari manage, 3 Dis). Tetapan di app_settings
 //        (UI: /admin/settings/whatsapp → "Amaran operasi"):
 //   ops_alert_enabled     on|off (lalai off)
 //   ops_alert_session_id  sess_… (nombor gateway penghantar)
@@ -26,7 +27,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getAppSettings } from '@/lib/app-settings'
 import { SHOP_ORIGIN } from '@/lib/kurma-host'
 
-export type OpsAlertKind = 'cod' | 'payment' | 'cron' | 'stock' | 'stock_in' | 'wholesale' | 'stock_daily'
+export type OpsAlertKind = 'cod' | 'payment' | 'cron' | 'stock' | 'stock_in' | 'wholesale' | 'stock_daily' | 'gateway' | 'wa_official'
 
 export const OPS_ALERT_KINDS: { key: OpsAlertKind; label: string; desc: string }[] = [
   { key: 'cod', label: 'COD menunggu kelulusan', desc: 'Order COD (LP / pesanan pertama ahli) yang perlu diluluskan admin' },
@@ -36,6 +37,8 @@ export const OPS_ALERT_KINDS: { key: OpsAlertKind; label: string; desc: string }
   { key: 'stock_in', label: 'Buah baru masuk (sheet Hermes)', desc: 'Baris invois pembekal baharu dalam sheet Hermes, satu mesej setiap invois, disemak setiap 10 minit' },
   { key: 'wholesale', label: 'Harga & stok borong', desc: 'Bila admin hantar harga borong ke POS (buah dari sheet Hermes / kurma), buah borong baharu dicipta, atau produk borong ditanda Habis / Jual semula' },
   { key: 'stock_daily', label: 'Stok buah pagi (ringkasan harian)', desc: 'Setiap pagi 07:00: baki & cover setiap jenis buah, buah yang akan habis, keluar semalam ikut saluran, buah belum dikira — dari Admin › Stok Buah (migration 177)' },
+  { key: 'gateway', label: 'Nombor WhatsApp gateway putus / log keluar', desc: 'Hijau / Kuning (wa.syababfresh.my) putus >5 min, dilog keluar oleh WhatsApp, atau pulih — dihantar melalui nombor gateway yang masih hidup (selain emel & push)' },
+  { key: 'wa_official', label: 'WhatsApp Official gagal (tracking / POD)', desc: 'Mesej tracking/POD dari app manage ditolak Meta (cth 131042 isu bayaran) — disemak setiap 15 minit, ulang 6 jam' },
 ]
 const KIND_SET = new Set<string>(OPS_ALERT_KINDS.map(k => k.key))
 
@@ -170,4 +173,21 @@ export function opsStockText(items: { name: string; stock: number }[], threshold
   const lines = items.map(p => `- ${p.name}: ${p.stock}`)
   if (more > 0) lines.push(`- …dan ${more} lagi`)
   return [`*Stok rendah (≤${threshold})*`, ...lines, adminUrl('/admin/inventory'), klStamp()].join('\n')
+}
+
+/** Nombor gateway putus / log keluar / pulih (lib/wa-gateway-alerts) — dihantar melalui nombor gateway yang masih hidup. */
+export function opsGatewayText(o: { who: string; state: 'down' | 'logged_out' | 'unreachable' | 'ok'; reason?: string | null; since?: string | null }): string {
+  const head = o.state === 'ok' ? `*WA gateway pulih: ${o.who}*` : o.state === 'logged_out' ? `*WA gateway LOG KELUAR: ${o.who}*` : o.state === 'unreachable' ? '*WA gateway tidak dapat dihubungi*' : `*WA gateway putus: ${o.who}*`
+  const act = o.state === 'logged_out' ? 'Tindakan: buka https://wa.syababfresh.my → baris nombor itu → "Pasang semula" → imbas QR dengan telefon nombor itu. Semua e-resit, amaran & laporan melalui nombor ini tertangguh selagi belum dipasang.'
+    : o.state === 'down' ? 'Tindakan: pastikan telefon nombor ini hidup & ada internet. Gateway cuba sambung sendiri; >30 min tekan "Sambung semula" di laman gateway.'
+    : o.state === 'unreachable' ? 'Tindakan: semak VPS & servis syabab-wa-gateway.' : ''
+  return [head, o.reason ? `Sebab: ${o.reason}` : '', o.since ? `Putus sejak: ${klStamp(o.since)}` : '', act, klStamp()].filter(Boolean).join('\n')
+}
+
+/** Mesej WhatsApp Official (Meta, app manage) gagal — tracking / POD. */
+export function opsWaOfficialText(o: { failed2h: number; failed24h: number; byCode: { code: string; title: string; count: number }[]; autoOfficial: boolean; pending: number; lastFailedAt?: string | null }): string {
+  const lines = o.byCode.slice(0, 5).map(c => `- ${c.code}${c.title ? ` — ${c.title}` : ''}: ${c.count} mesej`)
+  const hint = o.byCode.some(c => c.code === '131042') ? 'Kod 131042 = isu bayaran akaun WhatsApp Business (Meta). Semak kaedah bayaran / had kredit di Meta Business Suite, kemudian tekan "Hantar semula gagal Meta" di manage › WA Outbox.' : 'Semak sebab di manage › WA Outbox (lajur Sampai?).'
+  return [`*WhatsApp Official GAGAL — tracking/POD tak sampai ke pelanggan*`, `Gagal 2 jam terakhir: ${o.failed2h} · 24 jam: ${o.failed24h}${o.pending ? ` · menunggu: ${o.pending}` : ''}`, ...lines,
+    o.autoOfficial ? '' : 'Auto WA Official: OFF (manage › WA Outbox)', hint, 'https://manage.syababfresh.my/wa-outbox', klStamp()].filter(Boolean).join('\n')
 }

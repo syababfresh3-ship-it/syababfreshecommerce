@@ -43,7 +43,7 @@ export async function runFruitStockDaily(sb: SB, opts: { asOf?: string; lookback
   try {
     const r = await pullManageOutflow(sb, days)
     if (!r) return null
-    manage = 'skipped' in r ? r : { rows: r.rows, unmapped: r.unmapped.length, unknownUnits: r.unknownUnits }
+    manage = 'skipped' in r ? r : { rows: r.rows + r.wasteRows, unmapped: r.unmapped.length, unknownUnits: r.unknownUnits }
   } catch (e) { manage = { error: String((e as Error)?.message ?? e) } }
 
   const snapshot = (await snapshotDays(sb, days)) ?? 0

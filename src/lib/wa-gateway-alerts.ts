@@ -6,6 +6,7 @@
 // selagi masih bermasalah, dan satu notis "pulih" bila kembali connected.
 // ============================================================
 import { sendAdminEmail } from "@/lib/zeptomail";
+import { queueOpsAlert, opsGatewayText } from "@/lib/ops-alerts";
 import { sendAdminPush } from "@/lib/push";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -76,6 +77,9 @@ export async function reportGatewayState(
   await Promise.allSettled([
     sendAdminEmail({ subject: title, html: lines }),
     sendAdminPush({ title, body: state === "ok" ? "Nombor kembali connected." : (detail.reason || LABEL[state]).slice(0, 100), url: "/admin/settings/whatsapp", tag: `wa-gateway-${id}` }),
+    // 3 Dis 2026: emel jam 1 pagi tak dibaca → WA ke grup staf juga (jenis ops 'gateway'). Baris gilir melalui nombor amaran;
+    // drainer jatuh ke nombor gateway lain yang masih hidup bila nombor itu sendiri yang putus (ops:* sahaja).
+    queueOpsAlert("gateway", opsGatewayText({ who, state, reason: detail.reason ?? null, since: detail.since ?? null }), { dedupeKey: `${id}:${state}`, repeatMs: REPEAT_MS }),
   ]);
   await writeState(sb, id, { state, at: changed ? now.toISOString() : (prev?.at ?? now.toISOString()), notified_at: now.toISOString() });
   return true;

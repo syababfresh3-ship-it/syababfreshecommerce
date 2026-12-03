@@ -141,6 +141,7 @@ function BakiTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> }) 
               <th className="px-3 py-2 text-right">Cover</th>
               <th className="px-3 py-2 text-right" title="Keluar semalam: web+LP · POS/DO · manage · rosak">Keluar semalam</th>
               <th className="px-3 py-2 text-right">Masuk 7 hari</th>
+              <th className="px-3 py-2 text-right">Rosak 7 hari</th>
               <th className="px-3 py-2 text-right">Purata keluar/hari</th>
               <th className="px-3 py-2">Kiraan terakhir</th>
               <th className="px-3 py-2 text-right">Tindakan</th>
@@ -161,6 +162,7 @@ function BakiTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> }) 
                     <td className="px-3 py-2 text-right tabular-nums align-top">{cell(u => <span className={u.coverDays != null && u.coverDays < 3 ? 'font-semibold text-red-700' : ''}>{u.coverDays == null ? '—' : `${u.coverDays} hari`}</span>)}</td>
                     <td className="px-3 py-2 text-right tabular-nums align-top">{cell(u => { const y = u.yesterday; const t = y.web + y.lp + y.pos + y.manage + y.waste; return <span title={yText(u)}>{fmt(t, u.unit)}{t ? <span className="block text-[11px] text-gray-500">{yText(u)}</span> : null}</span> })}</td>
                     <td className="px-3 py-2 text-right tabular-nums align-top">{cell(u => fmt(u.in7, u.unit))}</td>
+                    <td className="px-3 py-2 text-right tabular-nums align-top">{cell(u => <span className={u.waste7 ? 'text-red-700' : 'text-gray-400'}>{fmt(u.waste7, u.unit)}</span>)}</td>
                     <td className="px-3 py-2 text-right tabular-nums align-top">{cell(u => fmt(u.avgOut7, u.unit))}</td>
                     <td className="px-3 py-2 text-xs text-gray-600 whitespace-nowrap align-top">{cell(u => u.count ? <>{fmtDay(u.count.day)} · {fmt(u.count.qty, u.unit)}{u.count.pic ? ` · ${u.count.pic}` : ''}</> : <span className="text-gray-400">—</span>)}</td>
                     <td className="px-3 py-2 text-right whitespace-nowrap align-top">
@@ -170,7 +172,7 @@ function BakiTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> }) 
                     </td>
                   </tr>
                   {open === r.fruit.id && (
-                    <tr><td colSpan={8} className="bg-gray-50 px-3 py-3">
+                    <tr><td colSpan={9} className="bg-gray-50 px-3 py-3">
                       {!detail ? <div className="flex items-center gap-2 text-xs text-gray-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Memuat pergerakan…</div> : (
                         <div className="grid gap-4 md:grid-cols-[1fr_300px]">
                           <div>
@@ -180,7 +182,7 @@ function BakiTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> }) 
                                 {detail.movements.map(m => (
                                   <tr key={m.id}><td className="px-2 py-1 whitespace-nowrap text-gray-500">{fmtDay(m.day)}</td><td className="px-2 py-1">{KIND_LABEL[m.kind] ?? m.kind}</td>
                                     <td className={`px-2 py-1 text-right tabular-nums whitespace-nowrap ${m.kind === 'in_hermes' ? 'text-gray-900' : 'text-gray-600'}`}>{m.kind === 'in_hermes' || m.kind === 'adjust' ? '+' : '−'}{fmtQty3(m)}</td>
-                                    <td className="px-2 py-1 text-gray-500 truncate max-w-[280px]" title={JSON.stringify(m.meta ?? {})}>{refText(m)}</td></tr>
+                                    <td className="px-2 py-1 text-gray-500 max-w-[420px]" title={refText(m)}>{refText(m)}</td></tr>
                                 ))}
                                 {detail.movements.length === 0 && <tr><td className="px-2 py-4 text-center text-gray-400">Tiada pergerakan lagi.</td></tr>}
                               </tbody></table>
@@ -200,7 +202,7 @@ function BakiTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> }) 
                 </FragmentRow>
               )
             })}
-            {rows.length === 0 && <tr><td colSpan={8} className="px-3 py-8 text-center text-gray-400">Tiada jenis buah.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={9} className="px-3 py-8 text-center text-gray-400">Tiada jenis buah.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -214,6 +216,7 @@ function refText(m: Movement): string {
   if (m.kind === 'in_hermes') return `${meta.company ?? ''} ${meta.invoice_no ? `· ${meta.invoice_no}` : ''} · ${meta.item ?? ''} (${meta.qty ?? ''} ${meta.unit ?? ''})`.trim()
   if (m.kind === 'out_web' || m.kind === 'out_lp' || m.kind === 'out_pos') return `${meta.orders ?? 0} order · ${meta.lines ?? 0} baris`
   if (m.kind === 'out_manage') return `manage · ${meta.category ?? ''}`
+  if (m.kind === 'waste' && Array.isArray(meta.items) && meta.items.length) return (meta.items as { id: number; fruit: string; kg: number; disposition: string; pic: string; notes: string | null }[]).map(i => `#${i.id} ${i.fruit} ${i.kg} kg ${i.disposition === 'FREEZER' ? 'freezer' : 'buang'} · ${i.pic}${i.notes ? ` · ${i.notes}` : ''}`).join(' | ')
   return String(meta.note ?? '') || (m.ref_kind ?? '')
 }
 

@@ -49,16 +49,23 @@ export async function GET(req: NextRequest) {
   const BUDGET_MS = 40_000   // gateway hantar 4–9s semesej — berhenti awal, baki diambil tik seterusnya
   const touchedBlasts = new Set<string>()
 
-  type Row = { id: string; phone: string; message: string; attempts: number; blast_id?: string | null; recipient_id?: string | null; send_session_id?: string | null }
+  type Row = { id: string; phone: string; message: string; attempts: number; source?: string | null; blast_id?: string | null; recipient_id?: string | null; send_session_id?: string | null }
   for (let i = 0; i < due.length; i++) {
     const row = due[i] as Row
     if (i > 0) await sleep(INTER_SEND_MS)
     if (Date.now() - started > BUDGET_MS) break
 
     // Kempen Blaster gateway: HANTAR melalui session yang ditetapkan (bukan putaran); selain itu laluan lama.
-    const gw = row.send_session_id ? await gatewaySendText(row.send_session_id, row.phone, row.message) : null
+    let gw = row.send_session_id ? await gatewaySendText(row.send_session_id, row.phone, row.message) : null
+    let gwSession = row.send_session_id ?? null
+    // Amaran staf (ops:*): nombor amaran (Kuning) putus/log keluar → cuba nombor gateway lain dalam putaran (Hijau) — mesej grup,
+    // mana-mana nombor ahli grup boleh hantar (3 Dis 2026: Kuning log keluar → semua amaran termasuk "nombor putus" senyap).
+    if (gw && !gw.ok && (row.source ?? '').startsWith('ops:') && (gw.code === 'session_not_connected' || gw.code === 'session_not_found' || /tidak connect|not connected|logged.?out/i.test(gw.error ?? ''))) {
+      const alt = await sendWhatsApp(row.phone, row.message).catch(() => null) as { success?: boolean; session_id?: string; message_id?: string | null; murpati?: { message_id?: string } } | null
+      if (alt?.success) { gw = { ok: true, id: alt.message_id ?? alt.murpati?.message_id ?? undefined }; gwSession = alt.session_id ?? null }
+    }
     const res = gw
-      ? { success: gw.ok, session_id: row.send_session_id, message_id: gw.id ?? null, error: gw.error, code: gw.code }
+      ? { success: gw.ok, session_id: gwSession, message_id: gw.id ?? null, error: gw.error, code: gw.code }
       : await sendWhatsApp(row.phone, row.message).catch((e: unknown) => ({ success: false, error: String(e) }) as const)
     const ok = (res as { success?: boolean }).success === true
     const attempts = row.attempts + 1

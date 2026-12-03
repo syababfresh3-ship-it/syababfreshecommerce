@@ -13,6 +13,7 @@ export interface UnitBalance {
   avgOut7: number; coverDays: number | null
   yesterday: Record<'web' | 'lp' | 'pos' | 'manage' | 'waste', number>
   in7: number
+  waste7: number                         // rosak 7 hari (manage + manual)
   needCount: boolean                     // ada pergerakan tapi tiada kiraan
 }
 export interface BalanceRow { fruit: FruitType; units: UnitBalance[]; needCount: boolean; minCover: number | null; active: boolean }
@@ -41,6 +42,7 @@ export async function loadBalances(sb: SB): Promise<{ rows: BalanceRow[]; today:
     const v = (m: MoveRow) => qtyOf(q3(m), unit)
     const out7 = mine.filter(m => OUT_KINDS.includes(m.kind) && m.day >= weekAgo && m.day < today).reduce((s, m) => s + v(m), 0)
     const in7 = mine.filter(m => m.kind === 'in_hermes' && m.day >= weekAgo).reduce((s, m) => s + v(m), 0)
+    const waste7 = mine.filter(m => m.kind === 'waste' && m.day >= weekAgo).reduce((s, m) => s + v(m), 0)
     const avgOut7 = r3(out7 / 7)
     const y = { web: 0, lp: 0, pos: 0, manage: 0, waste: 0 }
     for (const m of mine) if (m.day === yesterday) {
@@ -51,7 +53,7 @@ export async function loadBalances(sb: SB): Promise<{ rows: BalanceRow[]; today:
     byFruit.get(id)!.units.push({
       unit, count, balance, inQty: r3(inQty), outQty: r3(outQty), adjQty: r3(adjQty), moves, avgOut7,
       coverDays: balance != null && balance > 0 && avgOut7 > 0 ? Math.round((balance / avgOut7) * 10) / 10 : null,
-      yesterday: { web: r3(y.web), lp: r3(y.lp), pos: r3(y.pos), manage: r3(y.manage), waste: r3(y.waste) }, in7: r3(in7),
+      yesterday: { web: r3(y.web), lp: r3(y.lp), pos: r3(y.pos), manage: r3(y.manage), waste: r3(y.waste) }, in7: r3(in7), waste7: r3(waste7),
       needCount: !count && (moves > 0 || inQty > 0 || outQty > 0),
     })
   }

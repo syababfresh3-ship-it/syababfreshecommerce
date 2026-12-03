@@ -12,12 +12,13 @@ const OPS_URL = (process.env.OPS_APP_URL ?? 'https://manage.syababfresh.my').rep
 const SYNC_SECRET = process.env.SYNC_SECRET ?? ''
 
 interface ManageCategory { category: string; pieces: number; kg: number; packs: number; freePieces: number; freeKg: number }
-interface ManageDay { day: string; categories: ManageCategory[]; unknownUnits: number; unknownSamples: string[]; orders: Record<string, number> }
-export interface ManagePullResult { days: string[]; rows: number; unmapped: { category: string; kg: number; pieces: number; packs: number; days: number }[]; unknownUnits: number; unknownSamples: string[] }
+interface ManageDamaged { category: string; kg: number; buang: number; freezer: number; items?: { id: number; fruit: string; kg: number; disposition: string; pic: string; notes: string | null }[] }
+interface ManageDay { day: string; categories: ManageCategory[]; damaged?: ManageDamaged[]; unknownUnits: number; unknownSamples: string[]; orders: Record<string, number> }
+export interface ManagePullResult { days: string[]; rows: number; wasteRows: number; unmapped: { category: string; kg: number; pieces: number; packs: number; days: number }[]; unknownUnits: number; unknownSamples: string[] }
 
 export async function pullManageOutflow(sb: SB, days: string[]): Promise<ManagePullResult | { skipped: string } | null> {
   if (!SYNC_SECRET) return { skipped: 'SYNC_SECRET tiada (dev tempatan)' }
-  if (!days.length) return { days: [], rows: 0, unmapped: [], unknownUnits: 0, unknownSamples: [] }
+  if (!days.length) return { days: [], rows: 0, wasteRows: 0, unmapped: [], unknownUnits: 0, unknownSamples: [] }
   const sorted = [...days].sort()
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 30_000)
   let payload: { ok?: boolean; error?: string; days?: ManageDay[] }
@@ -61,13 +62,28 @@ export async function pullManageOutflow(sb: SB, days: string[]): Promise<ManageP
       })
     }
   }
+  // Buah rosak dari manage (halaman Buah Rosak) → 'waste' kg; rosak manual admin shop (ref_kind 'manual') tidak disentuh.
+  const waste: Record<string, unknown>[] = []
+  for (const d of payload.days ?? []) {
+    if (!days.includes(d.day)) continue
+    for (const c of d.damaged ?? []) {
+      const fruitId = resolve(c.category)
+      if (fruitId === null) continue
+      if (fruitId === undefined) { const u = unmapped.get(c.category) ?? { category: c.category, kg: 0, pieces: 0, packs: 0, days: 0 }; u.kg += c.kg; u.days++; unmapped.set(c.category, u); continue }
+      if (!(c.kg > 0)) continue
+      waste.push({ day: d.day, fruit_type_id: fruitId, kind: 'waste', qty_kg: r3(c.kg), qty_pcs: 0, qty_packs: 0, ref_kind: 'manage', ref_id: d.day, dedupe_key: `waste_manage:${d.day}:${fruitId}`, meta: { source: 'manage', note: `Buah rosak (manage): buang ${r3(c.buang)} kg · freezer ${r3(c.freezer)} kg`, category: c.category, items: c.items ?? [] } })
+    }
+  }
+  const delW = await sb.from('fruit_stock_movements').delete().in('day', days).eq('kind', 'waste').eq('ref_kind', 'manage')
+  if (delW.error && !isMissing(delW.error)) throw new Error(`delete waste manage: ${delW.error.message}`)
+  if (waste.length) { const { error } = await sb.from('fruit_stock_movements').upsert(waste, { onConflict: 'dedupe_key' }); if (error) throw new Error(`insert waste manage: ${error.message}`) }
   const del = await sb.from('fruit_stock_movements').delete().in('day', days).eq('kind', 'out_manage')
   if (del.error) { if (isMissing(del.error)) return null; throw new Error(`delete out_manage: ${del.error.message}`) }
   for (let i = 0; i < inserts.length; i += 200) {
     const { error } = await sb.from('fruit_stock_movements').upsert(inserts.slice(i, i + 200), { onConflict: 'dedupe_key' })
     if (error) throw new Error(`insert out_manage: ${error.message}`)
   }
-  const result: ManagePullResult = { days: sorted, rows: inserts.length, unmapped: [...unmapped.values()].sort((a, b) => b.kg + b.pieces - (a.kg + a.pieces)), unknownUnits, unknownSamples: [...samples] }
+  const result: ManagePullResult = { days: sorted, rows: inserts.length, wasteRows: waste.length, unmapped: [...unmapped.values()].sort((a, b) => b.kg + b.pieces - (a.kg + a.pieces)), unknownUnits, unknownSamples: [...samples] }
   await setSetting(sb, 'fruit_stock_unmapped_manage', JSON.stringify({ updated_at: new Date().toISOString(), days: sorted, items: result.unmapped, unknownUnits, unknownSamples: result.unknownSamples }))
   return result
 }
