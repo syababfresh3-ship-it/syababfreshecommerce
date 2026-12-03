@@ -65,7 +65,7 @@ export async function rebuildShopOutflow(sb: SB, days: string[]): Promise<{ days
           q.kg = l.qty
         } else {
           if (!m || !fruitId) { if (!m && !isIgnoredName(l.name ?? '')) tallyUnmapped(unmapped, l, kind); continue }
-          if (m.unit === 'kg') q.kg = l.qty * m.qty_per_unit; else q.pcs = l.qty * m.qty_per_unit
+          if (m.unit === 'kg') q.kg = l.qty * m.qty_per_unit; else if (m.unit === 'pek') q.packs = l.qty * m.qty_per_unit; else q.pcs = l.qty * m.qty_per_unit
         }
         const a = agg.get(fruitId) ?? { qty: zeroQty(), lines: 0, refs: new Set<string>() }
         a.qty = addQty(a.qty, q); a.lines++; a.refs.add(l.ref)

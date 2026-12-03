@@ -27,7 +27,7 @@ export async function PATCH(request: Request) {
   if (variant && !UUID.test(variant)) return NextResponse.json({ error: 'variant_id tidak sah' }, { status: 400 })
   const source = b.source === 'ignored' ? 'ignored' : 'manual'
   const fruit = b.fruit_type_id == null || b.fruit_type_id === '' ? null : String(b.fruit_type_id)
-  const unit = b.unit === 'biji' ? 'biji' : 'kg'
+  const unit = b.unit === 'biji' ? 'biji' : b.unit === 'pek' ? 'pek' : 'kg'
   const qty = Number(b.qty_per_unit)
   if (source === 'manual') {
     if (!fruit || !UUID.test(fruit)) return NextResponse.json({ error: 'Pilih jenis buah' }, { status: 400 })

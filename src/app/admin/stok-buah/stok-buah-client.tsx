@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { ChevronDown, ChevronRight, Loader2, RefreshCw, Check, EyeOff, Download, MessageSquare } from 'lucide-react'
-import type { BalanceRow } from '@/lib/fruit-stock/ledger'
+import type { BalanceRow, UnitBalance } from '@/lib/fruit-stock/ledger'
 import type { MapCandidate } from '@/lib/fruit-stock/mapping'
-import { KIND_LABEL, type FruitType, type FruitUnit, type MovementKind } from '@/lib/fruit-stock/types'
+import { FRUIT_UNITS, KIND_LABEL, type FruitType, type FruitUnit, type MovementKind } from '@/lib/fruit-stock/types'
 
-// Stok Buah — shop sebagai stok induk per jenis buah (kg/biji). Tab Baki (lejar), Pemetaan (produk/varian & nama Hermes →
-// jenis buah), Jenis buah. Kiraan fizikal = baki PAGI hari itu. Bahasa Melayu (staf stor). Monokrom, ikon lucide.
+// Stok Buah — shop sebagai stok induk per jenis buah. 178: setiap buah boleh ada baki kg, biji dan pek BERASINGAN (tiada penukaran;
+// kiraan pembukaan per unit). Tab Baki (lejar), Pemetaan (produk/varian & nama Hermes/manage → jenis buah), Jenis buah.
+// Kiraan fizikal = baki PAGI hari itu. Bahasa Melayu (staf stor). Monokrom, ikon lucide.
 
 interface Overview { rows: BalanceRow[]; today: string; yesterday: string; startDay: string; unmappedManage: { category: string; kg: number; pieces: number; packs: number; days: number }[]; manageUnknown: { units: number; samples: string[]; updated_at: string | null }; unmappedHermes: { item: string; category: string; count: number; last: string }[]; unmappedSales: { product_id: string; variant_id: string | null; name: string; lines: number; qty: number; kinds: string[] }[]; lastRun: { last_ok_at: string | null; last_error: string | null; last_error_at: string | null } | null }
 interface Movement { id: string; day: string; kind: MovementKind; qty_kg: number | string; qty_pcs: number | string; qty_packs: number | string; ref_kind: string | null; ref_id: string | null; meta: Record<string, unknown> | null; created_at: string }
@@ -21,7 +22,7 @@ async function api(url: string, init?: RequestInit) {
   return j
 }
 const n = (v: unknown) => Number(v) || 0
-const fmt = (v: number | null | undefined, unit: FruitUnit) => v == null ? '—' : unit === 'kg' ? `${(Math.round(v * 100) / 100).toLocaleString('en-MY')} kg` : `${Math.round(v).toLocaleString('en-MY')} biji`
+const fmt = (v: number | null | undefined, unit: FruitUnit) => v == null ? '—' : unit === 'kg' ? `${(Math.round(v * 100) / 100).toLocaleString('en-MY')} kg` : `${Math.round(v).toLocaleString('en-MY')} ${unit}`
 const fmtDay = (d: string) => { const [y, m, dd] = d.split('-'); return `${dd}/${m}/${y.slice(2)}` }
 const fmtQty3 = (m: Movement) => [n(m.qty_kg) ? `${n(m.qty_kg)} kg` : '', n(m.qty_pcs) ? `${n(m.qty_pcs)} biji` : '', n(m.qty_packs) ? `${n(m.qty_packs)} pek` : ''].filter(Boolean).join(' · ') || '0'
 const btn = 'h-8 px-3 rounded-md border border-gray-200 text-xs font-semibold hover:bg-gray-50 disabled:opacity-50'
@@ -105,17 +106,19 @@ export function StokBuahClient() {
 function BakiTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> }) {
   const [open, setOpen] = useState<string | null>(null)
   const [detail, setDetail] = useState<{ movements: Movement[]; counts: CountRow[] } | null>(null)
-  const [action, setAction] = useState<{ kind: 'count' | 'waste' | 'adjust'; fruit: BalanceRow } | null>(null)
+  const [action, setAction] = useState<{ kind: 'count' | 'waste' | 'adjust'; fruit: BalanceRow; unit: FruitUnit } | null>(null)
   const [showInactive, setShowInactive] = useState(false)
   const rows = ov.rows.filter(r => showInactive || r.fruit.is_active)
-  const needCount = rows.filter(r => r.fruit.is_active && r.balance == null).length
-  const low = rows.filter(r => r.coverDays != null && r.coverDays < 3).length
+  const needCount = rows.filter(r => r.fruit.is_active && r.needCount).length
+  const low = rows.filter(r => r.minCover != null && r.minCover < 3).length
 
   const toggle = async (id: string) => {
     if (open === id) { setOpen(null); return }
     setOpen(id); setDetail(null)
     try { setDetail(await api(`/api/admin/fruit-stock/movements?fruit=${id}`)) } catch (e) { toast.error((e as Error).message) }
   }
+  const defaultUnit = (r: BalanceRow): FruitUnit => r.units.find(u => u.needCount)?.unit ?? r.units[0]?.unit ?? r.fruit.base_unit
+  const yText = (u: UnitBalance) => { const y = u.yesterday; return [y.web + y.lp ? `web ${Math.round((y.web + y.lp) * 100) / 100}` : '', y.pos ? `POS ${Math.round(y.pos * 100) / 100}` : '', y.manage ? `manage ${Math.round(y.manage * 100) / 100}` : '', y.waste ? `rosak ${y.waste}` : ''].filter(Boolean).join(' · ') }
 
   return (
     <div className="space-y-3">
@@ -145,32 +148,31 @@ function BakiTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> }) 
           </thead>
           <tbody className="divide-y divide-gray-100">
             {rows.map(r => {
-              const u = r.fruit.base_unit, y = r.yesterday
-              const yTotal = y.web + y.lp + y.pos + y.manage + y.waste
-              const unconv = [r.unconv.kg ? `${r.unconv.kg} kg` : '', r.unconv.pcs ? `${r.unconv.pcs} biji` : '', r.unconv.packs ? `${r.unconv.packs} pek` : ''].filter(Boolean).join(', ')
+              const units = r.units.length ? r.units : []
+              const cell = (render: (u: UnitBalance) => React.ReactNode) => units.length ? <div className="space-y-0.5">{units.map(u => <div key={u.unit}>{render(u)}</div>)}</div> : <span className="text-gray-400">—</span>
               return (
                 <FragmentRow key={r.fruit.id}>
-                  <tr className={!r.fruit.is_active ? 'text-gray-400' : ''}>
-                    <td className="px-3 py-2">
+                  <tr className={!r.fruit.is_active ? 'text-gray-400' : !r.active ? 'text-gray-500' : ''}>
+                    <td className="px-3 py-2 align-top">
                       <button type="button" onClick={() => toggle(r.fruit.id)} className="flex items-center gap-1.5 font-semibold text-gray-900">{open === r.fruit.id ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}{r.fruit.label}</button>
-                      <div className="text-xs text-gray-500">{u}{r.fruit.kg_per_piece ? ` · ${r.fruit.kg_per_piece} kg/biji` : ''}{unconv ? ` · tak ditukar: ${unconv}` : ''}</div>
+                      <div className="text-xs text-gray-500">{units.length ? units.map(u => u.unit).join(' · ') : 'tiada pergerakan lagi'}</div>
                     </td>
-                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{r.balance == null ? <span className="rounded border border-gray-900 px-1.5 py-0.5 text-[11px] font-semibold">Perlu kiraan</span> : fmt(r.balance, u)}</td>
-                    <td className={`px-3 py-2 text-right tabular-nums ${r.coverDays != null && r.coverDays < 3 ? 'font-semibold text-red-700' : ''}`}>{r.coverDays == null ? '—' : `${r.coverDays} hari`}</td>
-                    <td className="px-3 py-2 text-right tabular-nums" title={`web ${y.web} · LP ${y.lp} · POS/DO ${y.pos} · manage ${y.manage} · rosak ${y.waste}`}>{fmt(yTotal, u)}<div className="text-[11px] text-gray-500">{[y.web + y.lp ? `web ${Math.round((y.web + y.lp) * 100) / 100}` : '', y.pos ? `POS ${Math.round(y.pos * 100) / 100}` : '', y.manage ? `manage ${Math.round(y.manage * 100) / 100}` : '', y.waste ? `rosak ${y.waste}` : ''].filter(Boolean).join(' · ') || '—'}</div></td>
-                    <td className="px-3 py-2 text-right tabular-nums">{fmt(r.in7, u)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{fmt(r.avgOut7, u)}</td>
-                    <td className="px-3 py-2 text-xs text-gray-600 whitespace-nowrap">{r.count ? <>{fmtDay(r.count.day)} · {fmt(r.count.qty, r.count.unit)}{r.count.pic ? ` · ${r.count.pic}` : ''}{r.count.qtyBase == null ? <span className="text-red-700"> · unit tak padan</span> : null}</> : '—'}</td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">
-                      <button type="button" onClick={() => setAction({ kind: 'count', fruit: r })} className={btn}>Kira</button>
-                      <button type="button" onClick={() => setAction({ kind: 'waste', fruit: r })} className={`${btn} ml-1 text-red-700`}>Rosak</button>
-                      <button type="button" onClick={() => setAction({ kind: 'adjust', fruit: r })} className={`${btn} ml-1`}>Laras</button>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums align-top">{cell(u => u.balance != null ? fmt(u.balance, u.unit) : u.needCount ? <button type="button" onClick={() => setAction({ kind: 'count', fruit: r, unit: u.unit })} className="rounded border border-gray-900 px-1.5 py-0.5 text-[11px] font-semibold">Perlu kiraan {u.unit}</button> : <span className="font-normal text-gray-400">— {u.unit}</span>)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums align-top">{cell(u => <span className={u.coverDays != null && u.coverDays < 3 ? 'font-semibold text-red-700' : ''}>{u.coverDays == null ? '—' : `${u.coverDays} hari`}</span>)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums align-top">{cell(u => { const y = u.yesterday; const t = y.web + y.lp + y.pos + y.manage + y.waste; return <span title={yText(u)}>{fmt(t, u.unit)}{t ? <span className="block text-[11px] text-gray-500">{yText(u)}</span> : null}</span> })}</td>
+                    <td className="px-3 py-2 text-right tabular-nums align-top">{cell(u => fmt(u.in7, u.unit))}</td>
+                    <td className="px-3 py-2 text-right tabular-nums align-top">{cell(u => fmt(u.avgOut7, u.unit))}</td>
+                    <td className="px-3 py-2 text-xs text-gray-600 whitespace-nowrap align-top">{cell(u => u.count ? <>{fmtDay(u.count.day)} · {fmt(u.count.qty, u.unit)}{u.count.pic ? ` · ${u.count.pic}` : ''}</> : <span className="text-gray-400">—</span>)}</td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap align-top">
+                      <button type="button" onClick={() => setAction({ kind: 'count', fruit: r, unit: defaultUnit(r) })} className={btn}>Kira</button>
+                      <button type="button" onClick={() => setAction({ kind: 'waste', fruit: r, unit: defaultUnit(r) })} className={`${btn} ml-1 text-red-700`}>Rosak</button>
+                      <button type="button" onClick={() => setAction({ kind: 'adjust', fruit: r, unit: defaultUnit(r) })} className={`${btn} ml-1`}>Laras</button>
                     </td>
                   </tr>
                   {open === r.fruit.id && (
                     <tr><td colSpan={8} className="bg-gray-50 px-3 py-3">
                       {!detail ? <div className="flex items-center gap-2 text-xs text-gray-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Memuat pergerakan…</div> : (
-                        <div className="grid gap-4 md:grid-cols-[1fr_280px]">
+                        <div className="grid gap-4 md:grid-cols-[1fr_300px]">
                           <div>
                             <div className="mb-1 text-xs font-semibold text-gray-700">Pergerakan terkini</div>
                             <div className="max-h-72 overflow-y-auto rounded border border-gray-200 bg-white">
@@ -185,10 +187,10 @@ function BakiTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> }) 
                             </div>
                           </div>
                           <div>
-                            <div className="mb-1 text-xs font-semibold text-gray-700">Kiraan fizikal</div>
+                            <div className="mb-1 text-xs font-semibold text-gray-700">Kiraan fizikal (setiap unit)</div>
                             <div className="rounded border border-gray-200 bg-white text-xs">
                               {detail.counts.map(c => <div key={c.id} className="flex justify-between gap-2 border-b border-gray-100 px-2 py-1 last:border-0"><span className="text-gray-500">{fmtDay(c.day)}{c.pic ? ` · ${c.pic}` : ''}</span><span className="font-semibold tabular-nums">{fmt(n(c.qty), c.unit)}</span></div>)}
-                              {detail.counts.length === 0 && <div className="px-2 py-4 text-center text-gray-400">Belum ada kiraan — tekan Kira untuk tetapkan baki pembukaan.</div>}
+                              {detail.counts.length === 0 && <div className="px-2 py-4 text-center text-gray-400">Belum ada kiraan — tekan Kira untuk tetapkan baki pembukaan unit itu.</div>}
                             </div>
                           </div>
                         </div>
@@ -202,7 +204,7 @@ function BakiTab({ ov, reload }: { ov: Overview; reload: () => Promise<void> }) 
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-gray-500">Baki = kiraan fizikal terakhir (baki pagi hari itu) + masuk Hermes − keluar sejak hari kiraan. Cover = baki ÷ purata keluar 7 hari. Keluar manage = order TikTok/Shopee/manual dari app manage (hari order dibuat, bukan CANCELLED; order web dikecualikan di sana).</p>
+      <p className="text-xs text-gray-500">Setiap unit dijejak berasingan tanpa penukaran: kg ikut kg, biji ikut biji, pek ikut pek. Baki unit = kiraan fizikal terakhir unit itu (baki pagi hari kiraan) + masuk Hermes − keluar sejak hari kiraan. Cover = baki ÷ purata keluar 7 hari. Keluar manage = order TikTok/Shopee/manual dari app manage (hari order dibuat, bukan CANCELLED; order web dikecualikan di sana).</p>
     </div>
   )
 }
@@ -211,14 +213,14 @@ function refText(m: Movement): string {
   const meta = m.meta ?? {}
   if (m.kind === 'in_hermes') return `${meta.company ?? ''} ${meta.invoice_no ? `· ${meta.invoice_no}` : ''} · ${meta.item ?? ''} (${meta.qty ?? ''} ${meta.unit ?? ''})`.trim()
   if (m.kind === 'out_web' || m.kind === 'out_lp' || m.kind === 'out_pos') return `${meta.orders ?? 0} order · ${meta.lines ?? 0} baris`
-  if (m.kind === 'out_manage') return `${meta.source ?? 'manage'}`
+  if (m.kind === 'out_manage') return `manage · ${meta.category ?? ''}`
   return String(meta.note ?? '') || (m.ref_kind ?? '')
 }
 
-function ActionPanel({ action, today, onClose, onDone }: { action: { kind: 'count' | 'waste' | 'adjust'; fruit: BalanceRow }; today: string; onClose: () => void; onDone: () => Promise<void> }) {
+function ActionPanel({ action, today, onClose, onDone }: { action: { kind: 'count' | 'waste' | 'adjust'; fruit: BalanceRow; unit: FruitUnit }; today: string; onClose: () => void; onDone: () => Promise<void> }) {
   const f = action.fruit
   const [qty, setQty] = useState('')
-  const [unit, setUnit] = useState<FruitUnit>(f.fruit.base_unit)
+  const [unit, setUnit] = useState<FruitUnit>(action.unit)
   const [day, setDay] = useState(today)
   const [note, setNote] = useState('')
   const [pic, setPic] = useState('')
@@ -239,13 +241,13 @@ function ActionPanel({ action, today, onClose, onDone }: { action: { kind: 'coun
       <div className="mb-2 flex items-center justify-between"><div className="text-sm font-semibold text-gray-900">{title}</div><button type="button" onClick={onClose} className="text-xs text-gray-500 hover:text-gray-900">Tutup</button></div>
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs text-gray-600">{action.kind === 'count' ? 'Baki pagi' : action.kind === 'waste' ? 'Kuantiti rosak' : 'Kuantiti (+ tambah / − tolak)'}<br /><input value={qty} onChange={e => setQty(e.target.value)} inputMode="decimal" className={`${inp} w-32`} placeholder="0" autoFocus /></label>
-        <label className="text-xs text-gray-600">Unit<br /><select value={unit} onChange={e => setUnit(e.target.value as FruitUnit)} className={inp}><option value="kg">kg</option><option value="biji">biji</option></select></label>
+        <label className="text-xs text-gray-600">Unit<br /><select value={unit} onChange={e => setUnit(e.target.value as FruitUnit)} className={inp}>{FRUIT_UNITS.map(u => <option key={u} value={u}>{u}</option>)}</select></label>
         <label className="text-xs text-gray-600">Tarikh<br /><input type="date" value={day} max={today} onChange={e => setDay(e.target.value)} className={inp} /></label>
         {action.kind === 'count' && <label className="text-xs text-gray-600">Dikira oleh<br /><input value={pic} onChange={e => setPic(e.target.value)} className={`${inp} w-32`} placeholder="nama" /></label>}
         <label className="text-xs text-gray-600 grow">Nota<br /><input value={note} onChange={e => setNote(e.target.value)} className={`${inp} w-full`} placeholder={action.kind === 'waste' ? 'sebab (busuk, lebam…)' : 'pilihan'} /></label>
         <button type="button" onClick={submit} disabled={saving} className={btnDark}>{saving ? 'Menyimpan…' : 'Simpan'}</button>
       </div>
-      {action.kind === 'count' && <p className="mt-2 text-xs text-gray-500">Kiraan = baki pada PAGI tarikh itu, sebelum jualan hari tersebut. Ia jadi garis dasar baharu; jualan hari itu dan seterusnya ditolak daripadanya.</p>}
+      {action.kind === 'count' && <p className="mt-2 text-xs text-gray-500">Kiraan = baki pada PAGI tarikh itu untuk unit yang dipilih, sebelum jualan hari tersebut. Buah yang ada dua unit (cth Oren: kg dan biji) perlu dua kiraan berasingan.</p>}
     </div>
   )
 }
@@ -305,7 +307,7 @@ function PemetaanTab({ ov, reload }: { ov: Overview | null; reload: () => Promis
                 <tr key={k} className={it.map?.source === 'ignored' ? 'text-gray-400' : ''}>
                   <td className="px-3 py-2"><div className="font-medium text-gray-900">{it.product_name}</div><div className="text-xs text-gray-500">{it.variant_name ?? (it.product_unit === 'kg' ? 'ikut berat' : 'tiada varian')}{it.weight_grams ? ` · ${it.weight_grams} g` : ''}{!it.show_in_storefront ? ' · LP sahaja' : ''}{it.map ? ` · ${it.map.source}` : ''}</div></td>
                   <td className="px-3 py-2"><select value={v.fruit} onChange={e => setEdit(s => ({ ...s, [k]: { ...v, fruit: e.target.value } }))} className={`${inp} w-44`}><option value="">— pilih —</option>{types.map(t => <option key={t.id} value={t.id}>{t.label}{t.is_active ? '' : ' (tidak aktif)'}</option>)}</select></td>
-                  <td className="px-3 py-2 whitespace-nowrap"><input value={v.qty} onChange={e => setEdit(s => ({ ...s, [k]: { ...v, qty: e.target.value } }))} inputMode="decimal" className={`${inp} w-20`} /> <select value={v.unit} onChange={e => setEdit(s => ({ ...s, [k]: { ...v, unit: e.target.value as FruitUnit } }))} className={inp}><option value="kg">kg</option><option value="biji">biji</option></select></td>
+                  <td className="px-3 py-2 whitespace-nowrap"><input value={v.qty} onChange={e => setEdit(s => ({ ...s, [k]: { ...v, qty: e.target.value } }))} inputMode="decimal" className={`${inp} w-20`} /> <select value={v.unit} onChange={e => setEdit(s => ({ ...s, [k]: { ...v, unit: e.target.value as FruitUnit } }))} className={inp}>{FRUIT_UNITS.map(u => <option key={u} value={u}>{u}</option>)}</select></td>
                   <td className="px-3 py-2 text-xs text-gray-500">{it.suggestion.ignore ? 'abaikan (bukan buah segar)' : it.suggestion.fruit_type_id || it.suggestion.qty != null ? `${types.find(t => t.id === it.suggestion.fruit_type_id)?.label ?? '?'} · ${it.suggestion.qty ?? '?'} ${it.suggestion.unit ?? ''}${it.suggestion.how ? ` (${it.suggestion.how === 'name' ? 'nama' : it.suggestion.how === 'product_unit' ? 'unit produk' : 'berat'})` : ''}` : 'tiada'}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">
                     <button type="button" onClick={() => save(it, 'manual')} disabled={busy === k} className={btnDark}><Check className="inline h-3.5 w-3.5" /></button>
@@ -371,15 +373,15 @@ function HermesAliasRow({ u, types, onSet }: { u: { item: string; category: stri
 // ── Tab Jenis buah ───────────────────────────────────────────────────────────
 function JenisTab({ reload }: { reload: () => Promise<void> }) {
   const [types, setTypes] = useState<FruitType[] | null>(null)
-  const [edit, setEdit] = useState<Record<string, { kg: string; unit: FruitUnit; active: boolean }>>({})
+  const [edit, setEdit] = useState<Record<string, { unit: FruitUnit; active: boolean }>>({})
   const [add, setAdd] = useState({ label: '', unit: 'kg' as FruitUnit, regex: '' })
   const [busy, setBusy] = useState<string | null>(null)
   const load = useCallback(() => api('/api/admin/fruit-stock/mapping').then(j => setTypes(j.types)).catch((e: Error) => toast.error(e.message)), [])
   useEffect(() => { void load() }, [load])
-  const val = (t: FruitType) => edit[t.id] ?? { kg: t.kg_per_piece == null ? '' : String(t.kg_per_piece), unit: t.base_unit, active: t.is_active }
+  const val = (t: FruitType) => edit[t.id] ?? { unit: t.base_unit, active: t.is_active }
   const save = async (t: FruitType) => {
     const v = val(t); setBusy(t.id)
-    try { await api('/api/admin/fruit-stock/types', { method: 'PATCH', body: JSON.stringify({ id: t.id, kg_per_piece: v.kg === '' ? null : Number(v.kg), base_unit: v.unit !== t.base_unit ? v.unit : undefined, is_active: v.active }) }); toast.success('Disimpan'); await load(); await reload() }
+    try { await api('/api/admin/fruit-stock/types', { method: 'PATCH', body: JSON.stringify({ id: t.id, base_unit: v.unit !== t.base_unit ? v.unit : undefined, is_active: v.active }) }); toast.success('Disimpan'); await load(); await reload() }
     catch (e) { toast.error((e as Error).message) } finally { setBusy(null) }
   }
   const create = async () => {
@@ -393,13 +395,12 @@ function JenisTab({ reload }: { reload: () => Promise<void> }) {
     <div className="space-y-4">
       <div className="overflow-x-auto rounded-lg border border-gray-200">
         <table className="w-full text-sm">
-          <thead className="bg-gray-50 text-left text-xs font-semibold text-gray-500"><tr><th className="px-3 py-2">Jenis buah</th><th className="px-3 py-2">Unit asas</th><th className="px-3 py-2">kg setiap biji</th><th className="px-3 py-2">Aktif</th><th className="px-3 py-2">Regex padanan nama</th><th className="px-3 py-2 text-right">Simpan</th></tr></thead>
+          <thead className="bg-gray-50 text-left text-xs font-semibold text-gray-500"><tr><th className="px-3 py-2">Jenis buah</th><th className="px-3 py-2" title="Untuk susunan & paparan sahaja — setiap unit (kg/biji/pek) dijejak berasingan">Unit utama</th><th className="px-3 py-2">Aktif</th><th className="px-3 py-2">Regex padanan nama</th><th className="px-3 py-2 text-right">Simpan</th></tr></thead>
           <tbody className="divide-y divide-gray-100">
             {types.map(t => { const v = val(t); return (
               <tr key={t.id} className={t.is_active ? '' : 'text-gray-400'}>
                 <td className="px-3 py-2 font-medium text-gray-900">{t.label}<div className="text-xs font-normal text-gray-500">{t.key}</div></td>
-                <td className="px-3 py-2"><select value={v.unit} onChange={e => setEdit(s => ({ ...s, [t.id]: { ...v, unit: e.target.value as FruitUnit } }))} className={inp}><option value="kg">kg</option><option value="biji">biji</option></select></td>
-                <td className="px-3 py-2"><input value={v.kg} onChange={e => setEdit(s => ({ ...s, [t.id]: { ...v, kg: e.target.value } }))} inputMode="decimal" placeholder="—" className={`${inp} w-24`} title="Untuk tukar biji ↔ kg bila invois/jualan dalam unit berbeza" /></td>
+                <td className="px-3 py-2"><select value={v.unit} onChange={e => setEdit(s => ({ ...s, [t.id]: { ...v, unit: e.target.value as FruitUnit } }))} className={inp}>{FRUIT_UNITS.map(u => <option key={u} value={u}>{u}</option>)}</select></td>
                 <td className="px-3 py-2"><input type="checkbox" checked={v.active} onChange={e => setEdit(s => ({ ...s, [t.id]: { ...v, active: e.target.checked } }))} /></td>
                 <td className="px-3 py-2 text-xs text-gray-500 font-mono truncate max-w-[320px]" title={t.match_regex ?? ''}>{t.match_regex ?? '—'}</td>
                 <td className="px-3 py-2 text-right"><button type="button" onClick={() => save(t)} disabled={busy === t.id} className={btn}>Simpan</button></td>
@@ -411,11 +412,11 @@ function JenisTab({ reload }: { reload: () => Promise<void> }) {
         <div className="mb-2 text-sm font-semibold text-gray-900">Tambah jenis buah</div>
         <div className="flex flex-wrap items-end gap-2">
           <label className="text-xs text-gray-600">Nama<br /><input value={add.label} onChange={e => setAdd(a => ({ ...a, label: e.target.value }))} className={`${inp} w-44`} placeholder="cth. Longan Thailand" /></label>
-          <label className="text-xs text-gray-600">Unit asas<br /><select value={add.unit} onChange={e => setAdd(a => ({ ...a, unit: e.target.value as FruitUnit }))} className={inp}><option value="kg">kg</option><option value="biji">biji</option></select></label>
+          <label className="text-xs text-gray-600">Unit utama<br /><select value={add.unit} onChange={e => setAdd(a => ({ ...a, unit: e.target.value as FruitUnit }))} className={inp}>{FRUIT_UNITS.map(u => <option key={u} value={u}>{u}</option>)}</select></label>
           <label className="text-xs text-gray-600 grow">Regex padanan nama (pilihan)<br /><input value={add.regex} onChange={e => setAdd(a => ({ ...a, regex: e.target.value }))} className={`${inp} w-full font-mono`} placeholder="longan.*thai" /></label>
           <button type="button" onClick={create} disabled={busy === 'add' || !add.label.trim()} className={btnDark}>Tambah</button>
         </div>
-        <p className="mt-2 text-xs text-gray-500">Senarai asal ikut kategori buah dalam app manage supaya angka TikTok/Shopee sepadan (Fasa 2). Unit asas tak boleh ditukar selepas ada pergerakan.</p>
+        <p className="mt-2 text-xs text-gray-500">Senarai asal ikut kategori buah dalam app manage supaya angka TikTok/Shopee sepadan. Setiap unit (kg, biji, pek) dijejak berasingan; unit utama hanya untuk susunan.</p>
       </div>
     </div>
   )

@@ -1,6 +1,6 @@
 # Pelan: Stok Buah — shop sebagai stok induk, dikemas kini setiap pagi
 
-**Status:** Diluluskan 2 Dis 2026. Fasa 1 DIBINA & diuji E2E 3 Dis (migration 177 dijalankan). Fasa 2 (endpoint manage + penarik) DIBINA & diuji 3 Dis. Fasa 3 (WA pagi `stock_daily`, amaran cover, CSV, pratonton/hantar) DIBINA 3 Dis. Semua belum commit.
+**Status:** Diluluskan 2 Dis 2026. Fasa 1 DIBINA & diuji E2E 3 Dis (migration 177 dijalankan). Fasa 2 (endpoint manage + penarik) DIBINA & diuji 3 Dis. Fasa 3 (WA pagi `stock_daily`, amaran cover, CSV, pratonton/hantar) DIBINA 3 Dis. COMMIT+PUSH 3 Dis (bc274c1, 777b882; manage a580e28). Migration 178 (baki ikut unit, tanpa penukaran) ditambah 3 Dis — perlu dijalankan.
 **Skop:** storefront (`syababfresh`, Supabase) sebagai induk; `syababfresh-app` ("manage", Neon/Prisma) hanya membekalkan angka jualan harian melalui satu endpoint baharu.
 
 ## 1. Matlamat (kata pemilik, 2 Dis 2026)
@@ -11,7 +11,7 @@ Keputusan pemilik (2 Dis 2026, soal jawab):
 
 | Keputusan | Pilihan |
 |---|---|
-| Unit stok induk | **kg / biji per jenis buah** (ikut Hermes & manage). Kiraan pek checkout web kekal berasingan, tak diubah. |
+| Unit stok induk | **kg / biji per jenis buah** (ikut Hermes & manage). Kiraan pek checkout web kekal berasingan, tak diubah. **3 Dis (migration 178):** tiada penukaran — setiap buah boleh ada baki kg, biji DAN pek serentak, setiap unit dengan kiraan pembukaannya sendiri ("kalau invois kg, stok by kg; delima 28 biji, customer beli biji; kiwi pack atau biji"). |
 | Jualan web (SYB/LP/SF) | **Shop kira sendiri.** Dari manage hanya tarik TikTok, Shopee & manual — elak kira dua kali (order web turut dimuat naik ke manage). |
 | Tarikh "terjual" manage | **Hari order dibuat (MYT), status ≠ CANCELLED** — sama dengan halaman stok/baki manage. Tarik semula 3 hari terakhir setiap pagi untuk serap pembatalan lewat. |
 | Baki harian | **Kiraan sistem.** Kiraan fizikal hanya sesekali sebagai pembetulan (tetap perlu SATU kiraan pembukaan setiap buah bila mula). |

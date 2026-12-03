@@ -16,8 +16,8 @@ export async function GET(request: Request) {
     if (!bal) return NextResponse.json({ error: MISSING_MSG, rows: [] }, { status: 503 })
     if (new URL(request.url).searchParams.get('format') === 'csv') {
       const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
-      const head = ['buah', 'unit', 'aktif', 'baki', 'cover_hari', 'keluar_semalam_web', 'keluar_semalam_lp', 'keluar_semalam_pos', 'keluar_semalam_manage', 'rosak_semalam', 'masuk_7hari', 'purata_keluar_7hari', 'kiraan_hari', 'kiraan_qty', 'kiraan_unit', 'tak_ditukar_kg', 'tak_ditukar_biji', 'tak_ditukar_pek']
-      const lines = bal.rows.map(r => [r.fruit.label, r.fruit.base_unit, r.fruit.is_active ? 1 : 0, r.balance ?? '', r.coverDays ?? '', r.yesterday.web, r.yesterday.lp, r.yesterday.pos, r.yesterday.manage, r.yesterday.waste, r.in7, r.avgOut7, r.count?.day ?? '', r.count?.qty ?? '', r.count?.unit ?? '', r.unconv.kg, r.unconv.pcs, r.unconv.packs].map(esc).join(','))
+      const head = ['buah', 'unit', 'aktif', 'baki', 'cover_hari', 'keluar_semalam_web', 'keluar_semalam_lp', 'keluar_semalam_pos', 'keluar_semalam_manage', 'rosak_semalam', 'masuk_7hari', 'purata_keluar_7hari', 'kiraan_hari', 'kiraan_qty', 'perlu_kiraan']
+      const lines = bal.rows.flatMap(r => r.units.map(u => [r.fruit.label, u.unit, r.fruit.is_active ? 1 : 0, u.balance ?? '', u.coverDays ?? '', u.yesterday.web, u.yesterday.lp, u.yesterday.pos, u.yesterday.manage, u.yesterday.waste, u.in7, u.avgOut7, u.count?.day ?? '', u.count?.qty ?? '', u.needCount ? 1 : 0].map(esc).join(',')))
       return new Response(`\ufeff${[head.join(','), ...lines].join('\r\n')}`, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="stok-buah-${bal.today}.csv"` } })
     }
     const parse = (v: string | null) => { try { return v ? JSON.parse(v) : null } catch { return null } }

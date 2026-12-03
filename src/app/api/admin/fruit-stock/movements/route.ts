@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/supabase/require-admin'
-import { isDay, isMissing, mytDay } from '@/lib/fruit-stock/types'
+import { isDay, isFruitUnit, isMissing, mytDay } from '@/lib/fruit-stock/types'
 
 // GET ?fruit=<uuid>[&limit=100] → pergerakan terkini satu buah · POST pergerakan manual { fruit_type_id, kind: 'waste'|'adjust', qty, unit, day?, note }
 // adjust: qty boleh negatif (tolak) / positif (tambah); waste: magnitud (sentiasa tolak).
@@ -29,15 +29,15 @@ export async function POST(request: Request) {
   if (!b) return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   const fruit = String(b.fruit_type_id ?? '')
   const kind = b.kind === 'waste' ? 'waste' : b.kind === 'adjust' ? 'adjust' : null
-  const unit = b.unit === 'biji' ? 'biji' : b.unit === 'kg' ? 'kg' : null
+  const unit = isFruitUnit(b.unit) ? b.unit : null
   const qty = Number(b.qty)
   const day = isDay(b.day) ? b.day : mytDay()
   const note = typeof b.note === 'string' ? b.note.trim().slice(0, 300) : ''
-  if (!UUID.test(fruit) || !kind || !unit || !Number.isFinite(qty) || qty === 0) return NextResponse.json({ error: 'fruit_type_id, kind (waste|adjust), qty (≠0) dan unit (kg|biji) diperlukan' }, { status: 400 })
+  if (!UUID.test(fruit) || !kind || !unit || !Number.isFinite(qty) || qty === 0) return NextResponse.json({ error: 'fruit_type_id, kind (waste|adjust), qty (≠0) dan unit (kg|biji|pek) diperlukan' }, { status: 400 })
   if (kind === 'waste' && qty < 0) return NextResponse.json({ error: 'Rosak: masukkan kuantiti positif' }, { status: 400 })
   const id = crypto.randomUUID()
   const row = {
-    id, day, fruit_type_id: fruit, kind, qty_kg: unit === 'kg' ? qty : 0, qty_pcs: unit === 'biji' ? qty : 0, qty_packs: 0,
+    id, day, fruit_type_id: fruit, kind, qty_kg: unit === 'kg' ? qty : 0, qty_pcs: unit === 'biji' ? qty : 0, qty_packs: unit === 'pek' ? qty : 0,
     ref_kind: 'manual', ref_id: user?.id ?? null, dedupe_key: `${kind}:${id}`, meta: { note, by: user?.email ?? user?.id ?? null }, created_by: user?.id ?? null,
   }
   const { error } = await supabase!.from('fruit_stock_movements').insert(row)

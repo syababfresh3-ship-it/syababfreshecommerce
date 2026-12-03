@@ -1,5 +1,7 @@
 // Stok Buah (migration 177, docs/plan-stok-buah.md) — jenis & pemalar dikongsi.
-export type FruitUnit = 'kg' | 'biji'
+export type FruitUnit = 'kg' | 'biji' | 'pek'   // 178: tiga unit dijejak berasingan, tiada penukaran
+export const FRUIT_UNITS: FruitUnit[] = ['kg', 'biji', 'pek']
+export const isFruitUnit = (v: unknown): v is FruitUnit => v === 'kg' || v === 'biji' || v === 'pek'
 export type MovementKind = 'in_hermes' | 'out_web' | 'out_lp' | 'out_pos' | 'out_manage' | 'waste' | 'adjust'
 export type MapSource = 'auto' | 'manual' | 'ignored'
 export type AliasKind = 'hermes_item' | 'hermes_category' | 'manage_category' | 'product_name'
@@ -17,6 +19,8 @@ export interface ProductMapRow {
 export interface Qty3 { kg: number; pcs: number; packs: number }
 export const zeroQty = (): Qty3 => ({ kg: 0, pcs: 0, packs: 0 })
 export const addQty = (a: Qty3, b: Qty3): Qty3 => ({ kg: a.kg + b.kg, pcs: a.pcs + b.pcs, packs: a.packs + b.packs })
+export const qtyOf = (q: Qty3, unit: FruitUnit): number => unit === 'kg' ? q.kg : unit === 'biji' ? q.pcs : q.packs
+export const UNIT_LABEL: Record<FruitUnit, string> = { kg: 'kg', biji: 'biji', pek: 'pek' }
 
 export const OUT_KINDS: MovementKind[] = ['out_web', 'out_lp', 'out_pos', 'out_manage', 'waste']
 export const KIND_LABEL: Record<MovementKind, string> = {

@@ -34,6 +34,10 @@ export function suggestQty(productName: string, variantName: string | null, prod
     m = s.match(/(\d+)\s*(?:biji|bj|pcs|pc|pieces|pkt\s*\(\s*\d+\s*biji)/i)
     if (m) return { qty: parseInt(m[1], 10), unit: 'biji', how: 'name' }
   }
+  for (const s of texts) {   // pek/pack tanpa berat → unit pek (178): "3 pack", "1 Pek", "2 Pack"
+    const m = s.match(/(\d+)\s*(?:pack|pek|pkt|packet)s?\b/i)
+    if (m) return { qty: parseInt(m[1], 10), unit: 'pek', how: 'name' }
+  }
   if (!variantName && (productUnit ?? '').toLowerCase() === 'kg') return { qty: 1, unit: 'kg', how: 'product_unit' }
   if (weightGrams && weightGrams > 0 && weightGrams !== 100) return { qty: weightGrams / 1000, unit: 'kg', how: 'weight' }
   return null
