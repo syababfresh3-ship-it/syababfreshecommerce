@@ -1,4 +1,4 @@
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { revalidateStorefront } from '@/lib/revalidate-store'
 import { NextResponse } from 'next/server'
 

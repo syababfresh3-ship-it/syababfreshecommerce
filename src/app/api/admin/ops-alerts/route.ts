@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { revalidateTag } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { isSuperAdminUser } from '@/lib/supabase/require-admin'
 import { gatewayListGroups, gatewaySendText, gatewaySessionId } from '@/lib/wa-gateway'
 import { OPS_ALERT_KEYS, OPS_ALERT_KINDS, parseOpsAlertConfig, klStamp } from '@/lib/ops-alerts'
 
@@ -18,8 +19,7 @@ async function requireAdmin() {
   const { data: { user } } = await userClient.auth.getUser()
   if (!user) return null
   const admin = createAdminClient()
-  const { data: me } = await admin.from('profiles').select('is_admin').eq('id', user.id).single()
-  return me?.is_admin ? admin : null
+  return (await isSuperAdminUser(admin, user.id)) ? admin : null   // 179: super admin sahaja
 }
 
 async function loadSettings(admin: ReturnType<typeof createAdminClient>) {

@@ -7,7 +7,7 @@ import { AdminPwa } from '@/components/admin/admin-pwa'
 
 // Bekas admin (client) — sidebar drawer + header. Dipisah dari layout supaya
 // layout boleh jadi server component & tetapkan manifest admin (PWA).
-export function AdminShell({ children }: { children: React.ReactNode }) {
+export function AdminShell({ children, isSuperAdmin = true }: { children: React.ReactNode; isSuperAdmin?: boolean }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   return (
@@ -20,7 +20,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         />
       )}
 
-      <AdminSidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <AdminSidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} isSuperAdmin={isSuperAdmin} />
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         <AdminHeader onMenuToggle={() => setSidebarOpen((p) => !p)} />

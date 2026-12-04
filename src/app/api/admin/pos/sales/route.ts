@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { klDateStr, klDayWindow, isValidYmd } from '@/lib/daily-summary'
 import { buildPosDayReport } from '@/lib/pos/reports'
 import { fetchAll } from '@/lib/pos/shifts'

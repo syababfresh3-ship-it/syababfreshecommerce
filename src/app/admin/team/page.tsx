@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { toast } from 'sonner'
-import { Users, Plus, Trash2, Loader2, ShieldCheck, X, Eye, EyeOff } from 'lucide-react'
+import { Users, Plus, Trash2, Loader2, ShieldCheck, X, Eye, EyeOff, ChevronDown } from 'lucide-react'
 
 interface StaffMember {
   id: string
@@ -10,13 +10,70 @@ interface StaffMember {
   email: string | null
   phone: string | null
   is_admin: boolean
+  is_super_admin?: boolean
   created_at: string
+}
+
+// Dropdown peranan tersuai (select asli dipaksa 16px oleh globals.css untuk elak zum iOS → terlalu besar di desktop).
+function RoleMenu({ value, busy, label, onChange }: { value: 'super' | 'admin'; busy: boolean; label: string; onChange: (v: 'super' | 'admin') => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
+  }, [open])
+  const opts: { v: 'super' | 'admin'; label: string; hint: string }[] = [
+    { v: 'super', label: 'Super admin', hint: 'Semua page' },
+    { v: 'admin', label: 'Admin', hint: 'Tanpa Products, POS admin, Team' },
+  ]
+  const cur = opts.find(o => o.v === value)!
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        disabled={busy}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={label}
+        className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-700 hover:border-gray-300 disabled:opacity-50"
+      >
+        {value === 'super' && <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />}
+        {cur.label}
+        {busy ? <Loader2 className="h-3 w-3 animate-spin text-gray-400" /> : <ChevronDown className="h-3 w-3 text-gray-400" />}
+      </button>
+      {open && (
+        <ul role="listbox" className="absolute right-0 z-20 mt-1 w-56 rounded-xl border border-gray-200 bg-white p-1 shadow-lg">
+          {opts.map(o => (
+            <li key={o.v}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={o.v === value}
+                onClick={() => { setOpen(false); onChange(o.v) }}
+                className={`w-full text-left rounded-lg px-2.5 py-2 hover:bg-gray-50 ${o.v === value ? 'bg-gray-50' : ''}`}
+              >
+                <span className="block text-xs font-semibold text-gray-900">{o.label}</span>
+                <span className="block text-[11px] text-gray-500">{o.hint}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
 }
 
 export default function TeamPage() {
   const [staff, setStaff] = useState<StaffMember[]>([])
   const [loading, setLoading] = useState(true)
   const [removing, setRemoving] = useState<string | null>(null)
+  const [meId, setMeId] = useState<string | null>(null)
+  const [superReady, setSuperReady] = useState(true)
+  const [toggling, setToggling] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
@@ -28,6 +85,8 @@ export default function TeamPage() {
     if (res.ok) {
       const data = await res.json()
       setStaff(data.staff ?? [])
+      setMeId(data.me ?? null)
+      setSuperReady(data.superReady !== false)
     }
     setLoading(false)
   }
@@ -59,6 +118,19 @@ export default function TeamPage() {
       await load()
     }
     setSubmitting(false)
+  }
+
+  async function setRole(member: StaffMember, makeSuper: boolean) {
+    if (makeSuper === !!member.is_super_admin) return
+    const who = member.full_name ?? member.email
+    if (!confirm(makeSuper ? `Jadikan ${who} super admin? Dia akan nampak Products, POS admin dan Team.` : `Turunkan ${who} kepada admin biasa? Products, POS admin dan Team akan disorok daripadanya.`)) { await load(); return }
+    setToggling(member.id)
+    const res = await fetch(`/api/admin/team/${member.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_super_admin: makeSuper }) })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) toast.error(data.error ?? 'Gagal ubah peranan')
+    else toast.success(makeSuper ? `${who} kini super admin` : `${who} kini admin biasa`)
+    await load()
+    setToggling(null)
   }
 
   async function removeAdmin(member: StaffMember) {
@@ -152,7 +224,7 @@ export default function TeamPage() {
           </div>
           <div className="flex items-center gap-2 bg-indigo-50 border border-indigo-100 rounded-xl px-4 py-3">
             <ShieldCheck className="h-4 w-4 text-indigo-600 shrink-0" />
-            <p className="text-xs text-indigo-700">Akaun ini akan mempunyai akses penuh ke all halaman admin.</p>
+            <p className="text-xs text-indigo-700">Akaun baharu ialah admin biasa: tiada akses Products, POS admin dan Team. Naikkan taraf melalui butang &quot;Jadi super admin&quot; selepas dicipta.</p>
           </div>
           <button
             onClick={addStaff}
@@ -164,6 +236,8 @@ export default function TeamPage() {
           </button>
         </div>
       )}
+
+      {!superReady && <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600">Migration <code>179_super_admin.sql</code> belum dijalankan — semua admin masih nampak semua page. Jalankan di Supabase untuk aktifkan sekatan.</div>}
 
       {/* Staff list */}
       {loading ? (
@@ -187,9 +261,18 @@ export default function TeamPage() {
                 <p className="text-xs text-gray-400">{member.email}</p>
                 {member.phone && <p className="text-xs text-gray-400">{member.phone}</p>}
               </div>
-              <span className="flex items-center gap-1 text-xs font-semibold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-lg shrink-0">
-                <ShieldCheck className="h-3.5 w-3.5" />Admin
-              </span>
+              {superReady && member.id !== meId ? (
+                <RoleMenu
+                  value={member.is_super_admin ? 'super' : 'admin'}
+                  busy={toggling === member.id}
+                  label={`Peranan ${member.full_name ?? member.email}`}
+                  onChange={v => setRole(member, v === 'super')}
+                />
+              ) : (
+                <span className="flex items-center gap-1 text-xs font-semibold text-gray-600 border border-gray-200 px-3 py-2 rounded-lg shrink-0" title={member.id === meId ? 'Akaun anda' : undefined}>
+                  <ShieldCheck className="h-3.5 w-3.5" />{member.is_super_admin ? 'Super admin' : 'Admin'}
+                </span>
+              )}
               <button
                 onClick={() => removeAdmin(member)}
                 disabled={removing === member.id}

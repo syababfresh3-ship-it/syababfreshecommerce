@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { hashPin, isValidPin } from '@/lib/pos/pin'
 
 // Kasyer POS (admin). GET senarai (tanpa hash) · POST { name, role, pin } · PATCH { id, name?, role?, is_active?, pin? (reset) }

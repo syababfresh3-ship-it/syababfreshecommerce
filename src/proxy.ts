@@ -1,4 +1,5 @@
 import { createServerClient } from '@supabase/ssr'
+import { isSuperOnlyPage } from '@/lib/admin-access'
 import { NextResponse, type NextRequest } from 'next/server'
 
 // Subdomain LP kurma (kurma.syababfresh.my) — aktif bila env NEXT_PUBLIC_KURMA_HOST diset.
@@ -178,14 +179,23 @@ export async function proxy(request: NextRequest) {
       return NextResponse.redirect(url)
     }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('is_admin')
-      .eq('id', user.id)
-      .single()
+    // 179: is_super_admin dipilih sekali; lajur belum wujud (error) → jatuh ke is_admin sahaja & semua dianggap super.
+    let profile: { is_admin?: boolean | null; is_super_admin?: boolean | null } | null = null
+    const full = await supabase.from('profiles').select('is_admin, is_super_admin').eq('id', user.id).single()
+    if (full.error) {
+      const legacy = await supabase.from('profiles').select('is_admin').eq('id', user.id).single()
+      profile = legacy.data ? { is_admin: legacy.data.is_admin, is_super_admin: true } : null
+    } else profile = full.data
 
     if (!profile?.is_admin) {
       return NextResponse.redirect(new URL('/', request.url))
+    }
+    // Page terhad (lib/admin-access): admin biasa dihantar ke dashboard dengan petunjuk.
+    if (!profile.is_super_admin && isSuperOnlyPage(pathname)) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/admin'
+      url.search = '?akses=terhad'
+      return NextResponse.redirect(url)
     }
   }
 

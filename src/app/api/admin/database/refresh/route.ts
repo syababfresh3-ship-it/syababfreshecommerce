@@ -12,7 +12,7 @@ export const runtime = 'nodejs'
 export const maxDuration = 60   // sama dengan cron refresh-customers
 
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { refreshCustomerAggregates } from '@/lib/customers'
 
 const THROTTLE_MS = 2 * 60_000

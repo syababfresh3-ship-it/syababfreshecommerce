@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { applyOutletMovement, loadOutletStock } from '@/lib/pos/outlets'
 
 // Stok outlet (admin). GET ?outlet=<id>[&format=csv] → { rows } · PATCH pelarasan manual:

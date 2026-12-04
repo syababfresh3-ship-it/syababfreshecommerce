@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useCartStore } from '@/lib/stores/cart'
 import { kurmaPath } from '@/lib/kurma-host'
 import { POS_HOST } from '@/lib/pos/host'
+import { hideForNonSuper } from '@/lib/admin-access'
 import { ScanBarcode as PosScanIcon, Wallet as PosWalletIcon } from 'lucide-react'
 
 type NavEntry = { href: string; label: string; icon: React.ElementType; badge?: keyof Counts; external?: boolean }
@@ -58,7 +59,7 @@ function subscribeNavOpen(l: () => void) {
 //   /admin/inventory          Inventory          → batch stok terakhir 7 Mei
 // Untuk pulihkan: tambah semula ke kumpulan berkaitan + import ikon lucide
 // (Bell, Boxes, DollarSign, Gift, Headset, Rocket, ScanLine).
-const sections: Section[] = [
+const allSections: Section[] = [
   {
     label: 'CRM',
     items: [
@@ -171,7 +172,7 @@ const sections: Section[] = [
 
 type Counts = { fulfillment: number; refunds: number }
 
-export function AdminSidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+export function AdminSidebar({ isOpen, onClose, isSuperAdmin = true }: { isOpen: boolean; onClose: () => void; isSuperAdmin?: boolean }) {
   const pathname = usePathname()
   const router = useRouter()
   const clearCart = useCartStore((s) => s.clearCart)
@@ -179,6 +180,11 @@ export function AdminSidebar({ isOpen, onClose }: { isOpen: boolean; onClose: ()
   // Kumpulan yang pengguna buka/tutup sendiri; tiada rekod → ikut `inside` (kumpulan page semasa terbuka)
   const openGroups = useSyncExternalStore(subscribeNavOpen, readNavOpen, () => EMPTY_OPEN)
   const setGroupOpen = (label: string, open: boolean) => writeNavOpen({ ...readNavOpen(), [label]: open })
+
+  // 179: admin biasa tak nampak page terhad (Products, POS admin, Team); kumpulan yang jadi kosong turut disorok.
+  const sections = isSuperAdmin ? allSections : allSections
+    .map((sec) => ({ ...sec, items: sec.items.filter((i) => !hideForNonSuper(i.href)) }))
+    .filter((sec) => sec.items.length > 0)
 
   // Satu item sahaja aktif: padanan href paling panjang (dulu '/admin/settings' dan
   // '/admin/settings/whatsapp' menyala serentak sebab startsWith).

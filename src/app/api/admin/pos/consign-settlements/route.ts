@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { isValidYmd } from '@/lib/daily-summary'
 import { ConsignError, createSettlement, deleteSettlement, isUuid } from '@/lib/pos/consign'
 

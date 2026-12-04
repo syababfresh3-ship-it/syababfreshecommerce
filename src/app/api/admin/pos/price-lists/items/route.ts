@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 
 // Item senarai harga POS. GET ?list=<id> → { items } · PATCH { price_list_id, product_id, variant_id|null, price?, price_per_kg? }
 // → upsert manual (indeks unik coalesce tak boleh dipakai onConflict); kedua-dua null → baris dipadam ({ item: null }).

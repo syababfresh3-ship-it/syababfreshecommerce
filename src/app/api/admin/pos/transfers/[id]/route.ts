@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { TransferError, cancelTransfer, confirmTransfer, issueTransfer, loadTransfer, normalizeTransferItem } from '@/lib/pos/outlets'
 
 // Satu DO. GET → { transfer } · PATCH (draf sahaja) { note?, items? } · POST { action: 'issue'|'confirm'|'cancel', items?, note? }

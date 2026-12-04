@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 
 // Senarai shift (admin): ?from=YYYY-MM-DD&to=YYYY-MM-DD&register=<id>&status=open|closed → { shifts } (200 terkini).
 // Shift tertutup bawa ringkasan beku (summary); shift terbuka → lihat laporan X langsung di /pos/shift-report/<id>.

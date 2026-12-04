@@ -1,4 +1,4 @@
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { NextResponse } from 'next/server'
 
 // PATCH: sahkan cadangan kos. Terima SATU { id, action } atau PUKAL { ids: [...], action }.

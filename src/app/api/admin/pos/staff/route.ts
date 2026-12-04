@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 
 // Akses POS untuk akaun login (pos_staff). Admin (is_admin) sentiasa boleh masuk tanpa baris di sini.
 // GET senarai · POST { email } (profil sedia ada — cipta akaun di /admin/team dulu dengan is_admin=false)

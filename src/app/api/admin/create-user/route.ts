@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
+import { isSuperAdminUser } from '@/lib/supabase/require-admin'
 
 export async function POST(request: Request) {
   // Verify caller is admin
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
     .eq('id', user.id)
     .single()
 
-  if (!profile?.is_admin) {
+  if (!profile?.is_admin || !(await isSuperAdminUser(createAdminClient(), user.id))) {   // 179: hanya super admin boleh cipta akaun
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 

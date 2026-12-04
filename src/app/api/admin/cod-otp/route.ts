@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { createAdminClient } from '@/lib/supabase/admin'
 import { COD_OTP_KEYS, getCodOtpConfig, sendCodOtp, type CodOtpConfig } from '@/lib/cod-otp'
 import { normalizePhone, isValidPhone } from '@/lib/phone'

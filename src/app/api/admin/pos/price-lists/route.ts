@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 
 // Senarai harga POS (migration 156). GET → { lists:[{..., item_count, register_codes}], migrationOk }
 // POST { name, description? } · PATCH { id, name?, description?, is_active? } · DELETE ?id= (item cascade; register → null)

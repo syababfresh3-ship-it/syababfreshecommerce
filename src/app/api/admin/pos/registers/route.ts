@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 
 // Register/terminal POS (admin). GET senarai · POST { code, name, location } · PATCH { id, code?, name?, location?, is_active? }
 // DELETE ?id= → padam HANYA jika tiada sejarah (jualan / shift). Ada sejarah → 409: nyahaktifkan sahaja (laporan lama

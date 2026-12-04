@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { isUuid } from '@/lib/pos/consign'
 
 // Produk konsainan sesuatu pembekal. GET ?consignor=<id> → { products:[{product_id,name,category,price,unit,commission_pct,cost,variants:[{id,name,price,cost}]}] }

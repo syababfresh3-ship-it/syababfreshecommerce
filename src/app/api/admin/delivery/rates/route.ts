@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { isSuperAdminUser } from '@/lib/supabase/require-admin'
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { revalidateTag } from 'next/cache'
@@ -8,8 +9,7 @@ async function adminCheck() {
   const { data: { user } } = await userClient.auth.getUser()
   if (!user) return null
   const supabase = createAdminClient()
-  const { data: profile } = await supabase.from('profiles').select('is_admin').eq('id', user.id).single()
-  return profile?.is_admin ? supabase : null
+  return (await isSuperAdminUser(supabase, user.id)) ? supabase : null   // 179: super admin sahaja
 }
 
 export async function GET() {

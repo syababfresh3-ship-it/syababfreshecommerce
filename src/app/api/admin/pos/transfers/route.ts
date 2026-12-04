@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { OUTLET_MISSING, TransferError, issueTransfer, loadTransfer, normalizeTransferItem } from '@/lib/pos/outlets'
 
 // Pindahan (DO). GET ?status=&outlet=&limit= → { transfers } · POST { kind?, from_outlet_id, to_outlet_id, note?, items:[...], issue?: boolean }

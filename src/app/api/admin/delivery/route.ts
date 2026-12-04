@@ -1,4 +1,4 @@
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { NextResponse } from 'next/server'
 
 const ZONE_FIELDS = ['postcode', 'area_name', 'city', 'state', 'delivery_fee', 'is_active', 'frequency', 'courier_override'] as const

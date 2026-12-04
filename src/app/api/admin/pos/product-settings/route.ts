@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 
 // Tetapan POS per produk/varian (admin /admin/pos/products). Produk kedai TIDAK diubah.
 // GET   → { products:[{id,name,unit,price,category,variants:[{id,name,price,sku,stock}]}], settings:[...] }

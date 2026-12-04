@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireSuperAdmin as requireAdmin } from '@/lib/supabase/require-admin'  // 179: super admin sahaja
 import { OUTLET_MISSING } from '@/lib/pos/outlets'
 import { klDateStr } from '@/lib/pos/dates'
 
