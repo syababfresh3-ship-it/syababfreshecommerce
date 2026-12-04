@@ -9,6 +9,7 @@ declare global {
     dataLayer: unknown[]
     __SF_GA_ID: string
     __SF_GA_LABEL: string
+    __SF_GA_LEAD_LABEL: string
   }
 }
 

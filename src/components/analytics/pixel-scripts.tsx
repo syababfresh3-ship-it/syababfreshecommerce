@@ -7,10 +7,13 @@ interface Props {
   metaPixelId: string
   googleAdsId: string
   googleAdsLabel: string
+  /** Label conversion klik WhatsApp LP kurma (Google Ads "WhatsApp Borong Kurma") — lihat lib/kurma-track.ts fireLead. */
+  googleAdsLeadLabel?: string
   gtmId: string
 }
 
-export function PixelScripts({ metaPixelId, googleAdsId, googleAdsLabel, gtmId }: Props) {
+export function PixelScripts({ metaPixelId, googleAdsId, googleAdsLabel, googleAdsLeadLabel = '', gtmId }: Props) {
+  const leadLabel = googleAdsLeadLabel.replace(/[^A-Za-z0-9_-]/g, '')
   const pathname = usePathname()
   // POS kaunter (/pos/*) bukan storefront — jangan rekod PageView/iklan dari peranti kasyer.
   if (pathname?.startsWith('/pos')) return null
@@ -85,6 +88,7 @@ export function PixelScripts({ metaPixelId, googleAdsId, googleAdsLabel, gtmId }
                 gtag('config', '${googleAdsId}');
                 window.__SF_GA_ID = '${googleAdsId}';
                 window.__SF_GA_LABEL = '${googleAdsLabel}';
+                window.__SF_GA_LEAD_LABEL = '${leadLabel}';
               `,
             }}
           />

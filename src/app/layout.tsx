@@ -94,11 +94,12 @@ async function getPixelConfig() {
       metaPixelId: map['meta_pixel_id'] ?? '',
       googleAdsId: map['google_ads_id'] ?? '',
       googleAdsLabel: map['google_ads_label'] ?? '',
+      googleAdsLeadLabel: map['google_ads_lead_label'] ?? '',
       gtmId: map['gtm_id'] ?? '',
     }
   } catch (err) {
     if (process.env.NODE_ENV === 'development') console.error('[layout] Pixel config load failed:', err)
-    return { metaPixelId: '', googleAdsId: '', googleAdsLabel: '', gtmId: '' }
+    return { metaPixelId: '', googleAdsId: '', googleAdsLabel: '', googleAdsLeadLabel: '', gtmId: '' }
   }
 }
 

@@ -68,6 +68,12 @@ export function fireLead(label: string, angle?: string, estimate?: number) {
       ...(estimate ? { estimate } : {}),
     }, { eventID: id })
     w.gtag?.('event', 'generate_lead', { content_name: label, ...(angle ? { angle } : {}) })
+    // Google Ads conversion "WhatsApp Borong Kurma" (4 Dis 2026) — ID + label diisi di Admin › Tracking Iklan
+    // (google_ads_id + google_ads_lead_label). Sekali sesesi sama macam Lead Meta; beacon supaya kekal dihantar
+    // walaupun tab terus navigasi ke WhatsApp.
+    if (w.__SF_GA_ID && w.__SF_GA_LEAD_LABEL) {
+      w.gtag?.('event', 'conversion', { send_to: `${w.__SF_GA_ID}/${w.__SF_GA_LEAD_LABEL}`, transport_type: 'beacon' })
+    }
     // CAPI pelayan dengan event_id SAMA → Meta dedup; pulihkan isyarat yang pixel pelayar hilang
     // (iOS/adblocker). keepalive: kekal dihantar walau tab terus navigasi ke WhatsApp.
     fetch('/api/kurma/lead', {

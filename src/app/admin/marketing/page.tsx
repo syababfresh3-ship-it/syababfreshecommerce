@@ -8,6 +8,7 @@ interface Settings {
   meta_pixel_id: string
   google_ads_id: string
   google_ads_label: string
+  google_ads_lead_label: string
   gtm_id: string
   flash_sale_label: string
   flash_sale_ends_at: string
@@ -16,7 +17,7 @@ interface Settings {
 }
 
 const EMPTY: Settings = {
-  meta_pixel_id: '', google_ads_id: '', google_ads_label: '', gtm_id: '',
+  meta_pixel_id: '', google_ads_id: '', google_ads_label: '', google_ads_lead_label: '', gtm_id: '',
   flash_sale_label: '', flash_sale_ends_at: '', flash_sale_promo_code: '',
   catalog_announcement: '',
 }
@@ -201,6 +202,12 @@ export default function MarketingPage() {
             'Conversion Label',
             'Cth: AbCdEfGhIjKlMnOp — untuk event "Purchase"',
             'google_ads_label',
+            'AbCdEfGhIjKlMnOp'
+          )}
+          {field(
+            'Conversion Label — WhatsApp (Lead)',
+            'Label conversion "WhatsApp Borong Kurma" — dihantar sekali sesesi bila pelawat klik WhatsApp di LP kurma (borong, gift box, korporat)',
+            'google_ads_lead_label',
             'AbCdEfGhIjKlMnOp'
           )}
         </div>
