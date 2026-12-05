@@ -39,6 +39,8 @@ interface GwEvent {
   type?: string;
   text?: string | null;
   media?: GwMedia | null;
+  /** Gateway gagal menyahsulit/memuat turun media masuk (5 Dis 2026) — tunjuk nota kepada staf, bukan mesej kosong. */
+  media_failed?: boolean;
   status?: string;
   emoji?: string | null;
   phone_number?: string | null;
@@ -138,7 +140,8 @@ async function handleMessage(sb: Admin, ev: GwEvent) {
   if (!waId) return; // pengirim LID tanpa pemetaan nombor — tiada identiti kontak
   const ts = ev.timestamp && !Number.isNaN(Date.parse(ev.timestamp)) ? new Date(ev.timestamp).toISOString() : new Date().toISOString();
   const type = ev.type || "text";
-  const bodyText = ev.text ?? null;
+  const MEDIA_FAIL_NOTE = "[Media tidak dapat dimuat turun — minta pelanggan hantar semula]";
+  const bodyText = ev.media_failed ? [ev.text, MEDIA_FAIL_NOTE].filter(Boolean).join("\n") : (ev.text ?? null);
   const preview = bodyText ?? `[${type}]`;
   const number = await ensureNumber(sb, ev);
 
