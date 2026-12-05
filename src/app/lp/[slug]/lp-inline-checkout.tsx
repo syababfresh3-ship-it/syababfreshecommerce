@@ -11,6 +11,7 @@ import type { Product, ProductVariant } from '@/types'
 import { freeDeliveryActive } from '@/lib/shipping'
 import { lookupPromo, promoDiscount, type AppliedPromo } from '@/lib/lp-promo'
 import { useLpFlash, flashDiscountNow } from '@/lib/stores/lp-flash'
+import { LpOrderBreakdown, type OrderBreakdown } from './lp-order-breakdown'
 import { useLpLoyalty, pointsDiscountFor } from '@/lib/lp-loyalty-client'
 import { HoneypotField } from '@/components/honeypot-field'
 import { maxQtyFor, promoBlockReason, type LpPromoPublic } from '@/lib/lp-promo-rules'
@@ -52,7 +53,7 @@ export function LpInlineCheckout({ product, stock, slug, freeMin = 80, pickupEna
   const [codOtp, setCodOtp] = useState<{ required: boolean; verified: boolean }>({ required: false, verified: false })
   const onCodOtpStatus = useCallback((required: boolean, verified: boolean) => setCodOtp({ required, verified }), [])
   const codBlocked = paymentMethod === 'cod' && codOtp.required && !codOtp.verified
-  const [result, setResult] = useState<{ order_number: string; total: number; payment_method: string; needs_approval?: boolean } | null>(null)
+  const [result, setResult] = useState<{ order_number: string; total: number; payment_method: string; needs_approval?: boolean } & OrderBreakdown | null>(null)
   // Penghantaran vs ambil sendiri (pickup)
   const [deliveryMethod, setDeliveryMethod] = useState<'delivery' | 'pickup'>('delivery')
   const [pickupDate, setPickupDate] = useState('')
@@ -168,7 +169,8 @@ export function LpInlineCheckout({ product, stock, slug, freeMin = 80, pickupEna
         toast.error(data.error ?? 'Gagal buat pesanan'); return
       }
       if (data.checkoutUrl) { window.location.href = data.checkoutUrl; return }
-      setResult({ order_number: data.order_number, total: data.total, payment_method: paymentMethod, needs_approval: !!data.needs_approval })
+      setResult({ order_number: data.order_number, total: data.total, payment_method: paymentMethod, needs_approval: !!data.needs_approval, delivery_fee: data.delivery_fee, flash_discount: data.flash_discount, promo_discount: data.promo_discount, points_discount: data.points_discount })
+      if (data.flash_discount > 0) flash.setInactive('claimed')   // bar flash tak patut kekal selepas diskaun digunakan
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } finally { setSubmitting(false) }
   }
@@ -224,6 +226,7 @@ export function LpInlineCheckout({ product, stock, slug, freeMin = 80, pickupEna
             <span>Kaedah Bayar</span>
             <span style={{ fontWeight: 600 }}>{paymentMethods.find(p => p.id === result.payment_method)?.label ?? result.payment_method}</span>
           </div>
+          <LpOrderBreakdown b={result} />
           <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: `1.5px solid ${v('--cherry-border','#fecaca')}`, paddingTop: 10, fontWeight: 900, fontSize: 16 }}>
             <span>Jumlah Bayaran</span>
             <span style={{ color: v('--cherry','#9C0F30') }}>RM{result.total.toFixed(2)}</span>

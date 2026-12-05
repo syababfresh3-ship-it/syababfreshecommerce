@@ -593,6 +593,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       order_number: order.order_number,
       total: order.total,
       delivery_fee: order.delivery_fee,
+      flash_discount: flashDiscount,
+      promo_discount: Math.max(0, discount - flashDiscount),
+      points_discount: pointsDiscount,
       payment_method,
     })
   }
@@ -661,6 +664,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     order_number: order.order_number,
     total: order.total,
     delivery_fee: order.delivery_fee,
+    flash_discount: flashDiscount,
+    promo_discount: Math.max(0, discount - flashDiscount),
+    points_discount: pointsDiscount,
     payment_method,
   })
 }

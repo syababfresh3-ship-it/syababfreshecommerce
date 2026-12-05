@@ -11,6 +11,7 @@ import { ShoppingBag, X, Minus, Plus, User, Phone, Mail, MapPin, Hash, ChevronRi
 import { freeDeliveryActive } from '@/lib/shipping'
 import { lookupPromo, promoDiscount, type AppliedPromo } from '@/lib/lp-promo'
 import { useLpFlash, flashDiscountNow } from '@/lib/stores/lp-flash'
+import { LpOrderBreakdown, type OrderBreakdown } from './lp-order-breakdown'
 import { useLpLoyalty, pointsDiscountFor } from '@/lib/lp-loyalty-client'
 import { maxQtyFor, promoBlockReason, type LpPromoPublic } from '@/lib/lp-promo-rules'
 import { LpPromoFields } from './lp-promo-fields'
@@ -41,7 +42,7 @@ export function LpCartBar({ slug, freeMin = 80, pickupEnabled = false, hideBar =
   const [codOtp, setCodOtp] = useState<{ required: boolean; verified: boolean }>({ required: false, verified: false })
   const onCodOtpStatus = useCallback((required: boolean, verified: boolean) => setCodOtp({ required, verified }), [])
   const codBlocked = form.payment_method === 'cod' && codOtp.required && !codOtp.verified
-  const [orderResult, setOrderResult] = useState<{ order_number: string; total: number; needs_approval?: boolean } | null>(null)
+  const [orderResult, setOrderResult] = useState<({ order_number: string; total: number; needs_approval?: boolean } & OrderBreakdown) | null>(null)
   // Penghantaran vs ambil sendiri (pickup)
   const [deliveryMethod, setDeliveryMethod] = useState<'delivery' | 'pickup'>('delivery')
   const [pickupDate, setPickupDate] = useState('')
@@ -182,6 +183,7 @@ export function LpCartBar({ slug, freeMin = 80, pickupEnabled = false, hideBar =
         toast.error(data.error ?? 'Gagal buat pesanan'); return
       }
       setOrderResult(data)
+      if (data.flash_discount > 0) flash.setInactive('claimed')   // bar flash tak patut kekal selepas diskaun digunakan
       setStep('done')
       clear()
     } finally { setSubmitting(false) }
@@ -445,6 +447,7 @@ export function LpCartBar({ slug, freeMin = 80, pickupEnabled = false, hideBar =
                     <span className="text-gray-500">Kaedah Bayar</span>
                     <span className="font-semibold">{paymentMethods.find(pm => pm.id === form.payment_method)?.label ?? form.payment_method}</span>
                   </div>
+                  <LpOrderBreakdown b={orderResult} />
                   <div className="flex justify-between border-t border-gray-200 pt-1.5 font-black">
                     <span>Jumlah</span>
                     <span className="text-green-600">RM{orderResult?.total.toFixed(2)}</span>
