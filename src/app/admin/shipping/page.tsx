@@ -43,10 +43,9 @@ const CARRIER_FIELDS: Record<string, { key: string; label: string; placeholder: 
     { key: 'api_key',     label: 'API Key',     placeholder: 'Line Clear API Key', secret: true },
     { key: 'branch_code', label: 'Branch Code', placeholder: 'e.g. KUL' },
   ],
-  lalamove: [
-    { key: 'app_key',    label: 'App Key',    placeholder: 'Lalamove App Key' },
-    { key: 'app_secret', label: 'App Secret', placeholder: 'Lalamove App Secret', secret: true },
-  ],
+  // Kunci Lalamove dibaca dari env pelayan (LALAMOVE_API_KEY/SECRET), bukan dari config ini —
+  // jangan simpan rahsia di sini.
+  lalamove: [],
 }
 
 export default function ShippingPage() {

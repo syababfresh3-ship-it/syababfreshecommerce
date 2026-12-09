@@ -432,7 +432,7 @@ export default function CheckoutPage() {
       priorUses = count ?? 0
     }
 
-    const verdict = evaluatePromo(data, { subtotal, deliveryFee, items: promoItems, priorUses })
+    const verdict = evaluatePromo(data, { subtotal, deliveryFee, items: promoItems, priorUses, userId: currentUser?.id })
     if (!verdict.ok) { toast.error(verdict.error); setPromoLoading(false); return }
 
     // Legacy: tanpa per_user_limit, member hanya boleh guna sekali (macam dulu).

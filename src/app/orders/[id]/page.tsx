@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { StoreLayout } from '@/components/layout/store-layout'
 import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
@@ -125,7 +126,9 @@ async function getOrder(id: string) {
 
   if (!data) return null
 
-  const { data: shipment } = await supabase
+  // Pesanan dah disahkan milik user di atas. Nama kurier dibaca guna klien admin kerana
+  // shipping_carriers (config kredensial) tak lagi boleh dibaca awam (migration 182).
+  const { data: shipment } = await createAdminClient()
     .from('order_shipments')
     .select('*, shipping_carriers(id, name)')
     .eq('order_id', id)

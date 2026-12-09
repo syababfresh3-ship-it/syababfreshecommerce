@@ -245,7 +245,7 @@ export async function POST(request: Request) {
       line_total: Number(i.unit_price) * i.quantity,
     }))
 
-    const verdict = evaluatePromo(promo, { subtotal, deliveryFee, items: promoItems, priorUses })
+    const verdict = evaluatePromo(promo, { subtotal, deliveryFee, items: promoItems, priorUses, userId })
     if (!verdict.ok) return NextResponse.json({ error: verdict.error }, { status: 400 })
 
     discount = verdict.discount

@@ -286,7 +286,7 @@ export async function POST(request: Request) {
     }))
 
     const verdict = evaluatePromo(promo, {
-      subtotal, deliveryFee, items: promoItems, priorUses: usedCount ?? 0,
+      subtotal, deliveryFee, items: promoItems, priorUses: usedCount ?? 0, userId: user.id,
     })
     if (!verdict.ok) return NextResponse.json({ error: verdict.error }, { status: 400 })
 

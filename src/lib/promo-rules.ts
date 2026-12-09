@@ -31,6 +31,8 @@ export interface PromoRow {
   scope_product_ids?: string[] | null
   scope_category_ids?: string[] | null
   per_user_limit?: number | null
+  /** Voucher peribadi ahli — hanya pemilik boleh guna. null = kod awam. */
+  user_id?: string | null
 }
 
 /** Satu baris troli — line_total = harga unit × kuantiti. */
@@ -47,6 +49,8 @@ export interface PromoContext {
   now?: Date
   /** Berapa kali pelanggan ini dah guna kod (member: ikut user_id; guest: ikut telefon). */
   priorUses?: number
+  /** Pengguna yang sedang checkout. Voucher peribadi (promo.user_id) ditolak kecuali sama. Tanpa nilai = tiada pemilik dikenal pasti. */
+  userId?: string | null
 }
 
 export type PromoResult =
@@ -92,6 +96,9 @@ export function evaluatePromo(promo: PromoRow | null | undefined, ctx: PromoCont
   if (type !== 'percentage' && type !== 'fixed' && type !== 'free_shipping') {
     return { ok: false, error: PROMO_ERRORS.invalid }
   }
+
+  // Voucher peribadi: kod yang bocor tak boleh dipakai orang lain.
+  if (promo.user_id && promo.user_id !== ctx.userId) return { ok: false, error: PROMO_ERRORS.invalid }
 
   const now = ctx.now ?? new Date()
 
