@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import {
   Package, Zap, Truck, MapPin, Loader2, Settings, Save, Eye, EyeOff,
-  ChevronUp, ArrowRight, Scale, Plus, Trash2, Pencil, Check, X, Store,
+  ChevronUp, ChevronDown, ArrowRight, Scale, Plus, Trash2, Pencil, Check, X, Store,
 } from 'lucide-react'
 import type { ShippingCarrier } from '@/types'
 
@@ -70,6 +70,9 @@ export default function ShippingPage() {
   const [editingTier, setEditingTier] = useState<string | null>(null) // tier id being edited
   const [editValues, setEditValues] = useState<{ min_kg: string; max_kg: string; fee: string }>({ min_kg: '', max_kg: '', fee: '' })
   const [newTier, setNewTier] = useState<{ min_kg: string; max_kg: string; fee: string; section: string } | null>(null)
+  // Jadual tier dilipat secara lalai (28–30 baris Pos Laju terlalu panjang) — klik tajuk untuk buka.
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({})
+  const toggleSection = (key: string) => setOpenSections(o => ({ ...o, [key]: !o[key] }))
   // Dry-goods delivery options (migration 185): master switch + Pos Laju packaging allowance
   const [dryEnabled, setDryEnabled] = useState(false)
   const [dryToggling, setDryToggling] = useState(false)
@@ -524,22 +527,30 @@ export default function ShippingPage() {
           <h2 className="text-base font-bold text-gray-900">Weight-Based Shipping Rates</h2>
         </div>
 
-        {TIER_CARRIERS.map(carrier => (
+        {TIER_CARRIERS.map(carrier => {
+          const rows = tiers.filter(t => tierMatches(t, carrier))
+          const fees = rows.map(t => Number(t.fee))
+          const open = openSections[carrier.key] ?? false
+          const summary = tiersLoading ? 'Loading…' : rows.length === 0 ? 'No tiers yet' : `${rows.length} tier${rows.length > 1 ? 's' : ''} · RM${Math.min(...fees).toFixed(2)} – RM${Math.max(...fees).toFixed(2)}`
+          return (
           <div key={carrier.key} className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden mb-4">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-              <div>
-                <p className="font-bold text-gray-900 text-sm">{carrier.label}</p>
-                <p className="text-xs text-gray-400 mt-0.5">{carrier.sub}</p>
-              </div>
+            <div className={`flex items-center justify-between gap-3 px-5 py-4 ${open ? 'border-b border-gray-100' : ''}`}>
+              <button type="button" onClick={() => toggleSection(carrier.key)} aria-expanded={open} className="flex items-center gap-3 flex-1 min-w-0 text-left group">
+                <ChevronDown className={`h-4 w-4 text-gray-400 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+                <div className="min-w-0">
+                  <p className="font-bold text-gray-900 text-sm group-hover:text-gray-700">{carrier.label}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">{open ? carrier.sub : summary}</p>
+                </div>
+              </button>
               <button
-                onClick={() => setNewTier({ min_kg: '', max_kg: '', fee: '', section: carrier.key })}
+                onClick={() => { setOpenSections(o => ({ ...o, [carrier.key]: true })); setNewTier({ min_kg: '', max_kg: '', fee: '', section: carrier.key }) }}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 text-white text-xs font-semibold rounded-xl hover:bg-gray-700 transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />Add Tier
               </button>
             </div>
 
-            {tiersLoading ? (
+            {open && (tiersLoading ? (
               <div className="flex justify-center py-8">
                 <Loader2 className="h-5 w-5 animate-spin text-gray-300" />
               </div>
@@ -554,7 +565,7 @@ export default function ShippingPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {tiers.filter(t => tierMatches(t, carrier)).map(tier => (
+                  {rows.map(tier => (
                     <tr key={tier.id} className={editingTier === tier.id ? 'bg-blue-50' : 'hover:bg-gray-50'}>
                       <td className="px-5 py-3">
                         {editingTier === tier.id ? (
@@ -675,7 +686,7 @@ export default function ShippingPage() {
                     </tr>
                   )}
 
-                  {tiers.filter(t => tierMatches(t, carrier)).length === 0 && !(newTier && newTier.section === carrier.key) && (
+                  {rows.length === 0 && !(newTier && newTier.section === carrier.key) && (
                     <tr>
                       <td colSpan={3} className="px-5 py-8 text-center text-sm text-gray-400">
                         No tiers yet. Click "Add Tier" to start.
@@ -685,9 +696,10 @@ export default function ShippingPage() {
                 </tbody>
               </table>
               </div>
-            )}
+            ))}
           </div>
-        ))}
+          )
+        })}
       </div>
     </div>
   )
