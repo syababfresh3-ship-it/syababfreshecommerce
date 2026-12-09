@@ -11,6 +11,8 @@ export interface ShopSection { id: string; title: string; slug: string; products
 
 /** Seksyen ikut susunan papar. `slugs` = slug kategori DB (produk dalam kategori itu masuk seksyen ini). */
 export const SHOP_SECTIONS: { id: string; title: string; slugs: string[] }[] = [
+  // Gift box ready made (kategori `gift-box`, 10 Dis 2026) — dipaut dari menu "Ready Made" (#gift-box)
+  { id: 'gift-box', title: 'Gift Box Ready Made', slugs: ['gift-box'] },
   { id: 'ajwa', title: 'Kurma Ajwa', slugs: ['kurma-ajwa'] },
   { id: 'safawi', title: 'Kurma Safawi', slugs: ['kurma-safawi'] },
   { id: 'medjoul', title: 'Kurma Medjoul', slugs: ['kurma-medjoul'] },

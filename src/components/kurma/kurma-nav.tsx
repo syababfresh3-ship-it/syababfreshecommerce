@@ -11,12 +11,13 @@ import { kurmaPath } from '@/lib/kurma-host'
 //  - Mobile: TIDAK melekat (jimat skrin; KurmaFab dah cover WhatsApp); baris 2 = 4 tab seluas skrin,
 //    sama lebar, tiada hamburger. Tab aktif ditebalkan (aria-current).
 //  - /studio (hot-lead, noindex) tiada dalam senarai tab tapi tetap papar menu (current='studio' → tiada aktif).
-export type KurmaPageId = 'gift' | 'shop' | 'korporat' | 'borong' | 'portfolio' | 'studio'
+export type KurmaPageId = 'gift' | 'shop' | 'readymade' | 'korporat' | 'borong' | 'portfolio' | 'studio'
 
 export const KURMA_PAGES: { id: KurmaPageId; href: string; label: string }[] = [
   // Kedai kurma satu page (23 Okt 2026) — beli terus kurma & barang kering, tanpa buah segar.
   // Pemilik mahu Shop di tab paling kiri (23 Okt); page utama subdomain kekal gift box.
   { id: 'shop', href: '/shop', label: 'Shop' },
+  { id: 'readymade', href: '/shop#gift-box', label: 'Ready Made' },
   { id: 'gift', href: '/', label: 'Gift Box' },
   { id: 'korporat', href: '/korporat', label: 'Korporat' },
   { id: 'borong', href: '/borong', label: 'Borong' },

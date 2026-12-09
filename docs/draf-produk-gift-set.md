@@ -1,7 +1,9 @@
 # Draf: 3 produk gift set sedia-jual — kategori `kurma-set-bundle` (untuk B2)
 
-**Status:** DRAF 10 Nov 2026. **Belum masuk DB** — data produk hak pemilik; Claude Code tidak
-insert sendiri. B2 (+40) pada `docs/seo-geo-progress.md` hanya ditick bila pemilik sahkan
+**Status:** DIGANTIKAN 10 Dis 2026 — 12 produk Gift Box Ready Made (8 jenis kurma × 100g/200g/500g/1kg + 4 Royal Dates) DIMASUKKAN ke DB atas arahan pemilik melalui `scripts/gift-box-ready-made-setup.mjs`, harga dari sheet Harga Giftbox 2027 (Ready-made). Draf 3 produk di bawah tidak lagi dipakai.
+
+~~**Status:** DRAF 10 Nov 2026. **Belum masuk DB** — data produk hak pemilik; Claude Code tidak
+insert sendiri.~~ B2 (+40) pada `docs/seo-geo-progress.md` hanya ditick bila pemilik sahkan
 produk live di storefront/feed.
 
 > **Kemas kini 11 Nov:** pemilik dah ada harga **Ready-made rasmi** dalam sheet *MASTER HARGA KURMA
