@@ -35,21 +35,29 @@ interface Row {
   'Order Amount': number
   'COD Amount': number
   'Buyer Message': string
+  'Kaedah'?: string   // ?kaedah=1 sahaja (migration 185): Pos Laju | Hari sama | Sejuk
 }
 
-export async function GET() {
+// Migration 185: pilihan kurier pelanggan. Lalai eksport TIDAK diubah (staf tahu kurma = pos biasa);
+// ?kaedah=1 menambah lajur hujung "Kaedah" untuk semakan manual.
+const OPTION_LABEL: Record<string, string> = { poslaju: 'Pos Laju', sameday: 'Hari sama', cold: 'Sejuk' }
+const MISSING_COLUMN = new Set(['42703', 'PGRST204'])
+
+export async function GET(req: Request) {
   const { supabase, forbidden } = await requireAdmin()
   if (forbidden) return forbidden
   const admin = supabase!
+  const withKaedah = new URL(req.url).searchParams.get('kaedah') === '1'
 
   const since = new Date(); since.setDate(since.getDate() - 30)
   const sinceISO = since.toISOString()
   const rows: Row[] = []
 
   // ── Storefront orders (SYB) ─────────────────────────────────────────────────
-  const { data: sf } = await admin
+  // shipping_option (migration 185) dipilih secara toleran — lajur belum ada → ulang tanpanya.
+  const sfQuery = (cols: string) => admin
     .from('orders')
-    .select('id, order_number, total, delivery_address, notes, user_id, address_id, payment_method')
+    .select(cols)
     .in('status', ['confirmed', 'preparing'])
     .neq('delivery_method', 'pickup')
     .or('payment_status.eq.paid,payment_method.in.(cod,bank_transfer)')
@@ -57,6 +65,11 @@ export async function GET() {
     // menunggu kelulusan TIDAK diexport — staf Approve di Orders dahulu. NULL = lama/tiada pintu.
     .not('needs_approval', 'is', true)
     .gte('created_at', sinceISO)
+  const SF_COLS = 'id, order_number, total, delivery_address, notes, user_id, address_id, payment_method'
+  let sfRes = await sfQuery(SF_COLS + ', shipping_option')
+  if (sfRes.error && MISSING_COLUMN.has(sfRes.error.code ?? '')) sfRes = await sfQuery(SF_COLS)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sf = (sfRes.data ?? []) as any[]
 
   if (sf && sf.length) {
     const ids = sf.map((o) => o.id)
@@ -92,15 +105,16 @@ export async function GET() {
           address: o.delivery_address ?? '', total: Number(o.total) || 0, notes: o.notes ?? '',
           product: it.product_name, variation: it.variant_name ?? '', qty: it.quantity,
           codAmount: o.payment_method === 'cod' ? Number(o.total) || 0 : 0,
+          kaedah: withKaedah ? (OPTION_LABEL[o.shipping_option ?? ''] ?? '') : undefined,
         }))
       }
     }
   }
 
   // ── LP guest orders (LP) — kecuali reseller (B2B uruskan delivery sendiri) ────
-  const { data: lp } = await admin
+  const lpQuery = (cols: string) => admin
     .from('lp_guest_orders')
-    .select('order_number, name, phone, address, postcode, notes, total, items, product_name, variant_name, quantity, source, delivery_method, payment_method')
+    .select(cols)
     .in('status', ['confirmed', 'preparing'])
     .is('tracking_number', null)
     .or('payment_status.eq.paid,payment_method.in.(cod,bank_transfer)')
@@ -108,6 +122,11 @@ export async function GET() {
     // menunggu kelulusan TIDAK diexport — staf Approve di Orders dahulu. NULL = lama/tiada pintu.
     .not('needs_approval', 'is', true)
     .gte('created_at', sinceISO)
+  const LP_COLS = 'order_number, name, phone, address, postcode, notes, total, items, product_name, variant_name, quantity, source, delivery_method, payment_method'
+  let lpRes = await lpQuery(LP_COLS + ', shipping_option')
+  if (lpRes.error && MISSING_COLUMN.has(lpRes.error.code ?? '')) lpRes = await lpQuery(LP_COLS)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const lp = (lpRes.data ?? []) as any[]
 
   for (const o of lp ?? []) {
     if (o.source === 'reseller') continue          // B2B — hantar sendiri, jangan masuk courier
@@ -124,6 +143,7 @@ export async function GET() {
         total: Number(o.total) || 0, notes: o.notes ?? '',
         product: it.product_name, variation: it.variant_name ?? '', qty: it.quantity ?? 1,
         codAmount: o.payment_method === 'cod' ? Number(o.total) || 0 : 0,
+        kaedah: withKaedah ? (OPTION_LABEL[o.shipping_option ?? ''] ?? '') : undefined,
       }))
     }
   }
@@ -147,6 +167,7 @@ function mkRow(o: {
   orderId: string; recipient: string; phone: string; zipcode: string; postTown: string; state: string
   address: string; total: number; notes: string; product: string; variation: string; qty: number
   codAmount: number
+  kaedah?: string
 }): Row {
   return {
     'Order ID': o.orderId,
@@ -167,5 +188,6 @@ function mkRow(o: {
     // COD = jumlah perlu kutip masa hantar; prepaid (fpx/ewallet/bank dah bayar) = 0
     'COD Amount': o.codAmount,
     'Buyer Message': o.notes,
+    ...(o.kaedah !== undefined ? { 'Kaedah': o.kaedah } : {}),
   }
 }

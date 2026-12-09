@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { hasLpStaffColumn } from '@/lib/lp-staff-col'
+import { hasColumn } from '@/lib/has-column'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { OrderFilters } from './order-filters'
@@ -49,10 +50,13 @@ async function getOrders(status: string | undefined, q: string | undefined, boun
   // client-side dalam OrdersTableClient.
   const CHUNK = 1000
   const orders: any[] = []
+  // shipping_option (migration 185) dipilih hanya jika lajur wujud — lencana POS LAJU / HARI SAMA.
+  const sfCols = 'id, order_number, status, total, payment_status, payment_method, delivery_slot, delivery_method, created_at, user_id'
+    + ((await hasColumn(supabase, 'orders', 'shipping_option')) ? ', shipping_option' : '')
   for (let from = 0; ; from += CHUNK) {
     let query = supabase
       .from('orders')
-      .select('id, order_number, status, total, payment_status, payment_method, delivery_slot, delivery_method, created_at, user_id')
+      .select(sfCols)
       .order('created_at', { ascending: false })
       .range(from, from + CHUNK - 1)
 
@@ -130,7 +134,8 @@ const LP_SELECT =
 async function getAllLpOrders(status: string | undefined, bounds: Bounds, pageId?: string) {
   const supabase = createAdminClient()
   // staff_name (migration 162) dipilih hanya jika lajur wujud — kod selamat sebelum/selepas migration.
-  const lpSelect = (await hasLpStaffColumn(supabase)) ? LP_SELECT.replace('source, needs_approval', 'source, staff_name, needs_approval') : LP_SELECT
+  const lpSelect = ((await hasLpStaffColumn(supabase)) ? LP_SELECT.replace('source, needs_approval', 'source, staff_name, needs_approval') : LP_SELECT)
+    + ((await hasColumn(supabase, 'lp_guest_orders', 'shipping_option')) ? ', shipping_option' : '')   // migration 185
   const { gte, lt, lte } = bounds
   const CHUNK = 1000
   const all: any[] = []

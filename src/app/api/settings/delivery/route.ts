@@ -13,6 +13,10 @@ export async function GET() {
       default_delivery_fee: Number(map.default_delivery_fee ?? 15),
       slots,
       pickup_enabled: map.pickup_enabled !== 'false',   // default: dibenarkan
+      // Migration 185 — pilihan barang kering (Pos Laju / hari sama). Dibaca admin & storefront.
+      dry_delivery_enabled: map.dry_delivery_enabled === 'true',
+      poslaju_packing_grams: Number.isFinite(Number(map.poslaju_packing_grams)) ? Number(map.poslaju_packing_grams) : 200,
+      cold_packing_grams: Number.isFinite(Number(map.cold_packing_grams)) ? Number(map.cold_packing_grams) : 0,
     },
     { headers: { 'Cache-Control': 'public, max-age=60, stale-while-revalidate=30' } }
   )

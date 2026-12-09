@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { shippingOptionSuffix } from '@/lib/delivery-quote-core'
 import Link from 'next/link'
 import type { Metadata } from 'next'
 import { CheckCircle2, FileText, Gift } from 'lucide-react'
@@ -18,7 +19,7 @@ export default async function CheckoutBerjayaPage({ searchParams }: Props) {
 
   const order = pesanan ? await supabase
     .from('lp_guest_orders')
-    .select('id, status, order_number, name, phone, total, delivery_fee, payment_method, items, product_name, variant_name, quantity, unit_price')
+    .select('*')   // termasuk shipping_option (migration 185) tanpa pecah bila lajur belum ada
     .eq('order_number', pesanan)
     .single()
     .then(r => r.data) : null
@@ -99,7 +100,7 @@ export default async function CheckoutBerjayaPage({ searchParams }: Props) {
                   </div>
                   {Number(order.delivery_fee) > 0 && (
                     <div className="flex justify-between text-[13px] mt-1.5 text-gray-500">
-                      <span>Penghantaran</span><span className="font-semibold">RM{Number(order.delivery_fee).toFixed(2)}</span>
+                      <span>Penghantaran{shippingOptionSuffix(order)}</span><span className="font-semibold">RM{Number(order.delivery_fee).toFixed(2)}</span>
                     </div>
                   )}
                   <div className="flex justify-between border-t-2 border-brand-red-200 pt-2.5 mt-2.5 font-black text-[17px]">

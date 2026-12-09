@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useMemo } from 'react'
+import { shippingOptionBadge } from '@/lib/delivery-quote-core'   // lencana POS LAJU / HARI SAMA (migration 185)
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
@@ -251,6 +252,9 @@ export function OrdersTableClient({ orders, searchQuery }: { orders: any[]; sear
                     {order.delivery_method === 'pickup' && (
                       <span className="text-[9px] font-bold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full">PICKUP</span>
                     )}
+                    {shippingOptionBadge(order) && (
+                      <span className="text-[9px] font-bold bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded-full">{shippingOptionBadge(order)}</span>
+                    )}
                     <span className={`text-[10px] font-semibold ${action.color}`}>{action.label}</span>
                     {order.needs_approval && order._isLp && <LpApproval orderId={order.id} />}
                   </div>
@@ -343,6 +347,9 @@ export function OrdersTableClient({ orders, searchQuery }: { orders: any[]; sear
                       )}
                       {order.delivery_method === 'pickup' && (
                         <span className="text-[10px] font-bold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full">PICKUP</span>
+                      )}
+                      {shippingOptionBadge(order) && (
+                        <span className="text-[10px] font-bold bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded-full">{shippingOptionBadge(order)}</span>
                       )}
                     </div>
                     {(order as any)._lpTitle && (

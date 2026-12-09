@@ -13,6 +13,7 @@ import {
 import { useCartStore } from "@/lib/stores/cart";
 import { createClient } from "@/lib/supabase/client";
 import { calcDeliveryFee } from "@/lib/delivery-fee";
+import { useDeliveryQuote } from "@/lib/use-delivery-quote";
 import { SfFreeDeliveryBar } from "@/components/storev2/sf-free-delivery-bar";
 
 type Mode = "pickup" | "delivery";
@@ -96,6 +97,16 @@ export function SfCart() {
     } finally { setPcBusy(false); }
   }
 
+  // Sebut harga pelayan (migration 185): kos sebenar untuk troli + poskod yang disahkan.
+  // Barang kering → "Dari RM x" (Pos Laju/hari sama); sejuk luar LK → nombor sebenar (bukan "Ikut berat").
+  // Hook mesti sebelum early-return di bawah.
+  const quotePc = pcRes && !pcRes.error && /^\d{5}$/.test(pc) ? pc : null;
+  const { quote } = useDeliveryQuote(
+    items.map(({ product, variant, quantity }) => ({ product_id: product.id, variant_id: variant?.id ?? null, quantity })),
+    quotePc,
+    mode === "delivery" && items.length > 0,
+  );
+
   if (items.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] px-6 text-center">
@@ -123,10 +134,17 @@ export function SfCart() {
   // Free shipping per-variasi (migration 141): mana-mana item ada variasi free_shipping → seluruh order percuma.
   const hasFreeShipItem = items.some(({ variant }) => !!variant?.free_shipping);
   // Fix 5: kiraan SAMA dengan Checkout (lib/delivery-fee) — termasuk peraturan percuma.
-  const deliveryFee = isKV
-    ? calcDeliveryFee({ subtotal, baseFee: Number(pcRes?.fee ?? 0), freeMin, isPickup: mode === "pickup", hasFreeShipItem })
+  const dryMode = quote?.mode === "dry";
+  const dryFees = dryMode ? quote!.options.filter((o) => o.available && o.id !== "pickup").map((o) => o.fee) : [];
+  const dryMin = dryFees.length ? Math.min(...dryFees) : null;
+  const coldQuoteFee = quote && quote.mode === "cold" ? (quote.options.find((o) => o.id === "cold")?.fee ?? null) : null;
+  const feeQuoted = mode === "delivery" && (dryMin != null || coldQuoteFee != null);
+  const deliveryFee = mode === "pickup" ? 0
+    : dryMin != null ? dryMin
+    : coldQuoteFee != null ? coldQuoteFee
+    : isKV ? calcDeliveryFee({ subtotal, baseFee: Number(pcRes?.fee ?? 0), freeMin, isPickup: false, hasFreeShipItem })
     : 0;
-  const freeApplied = mode === "delivery" && isKV && deliveryFee === 0;
+  const freeApplied = mode === "delivery" && (isKV || feeQuoted) && deliveryFee === 0;
   const grandTotal = subtotal + deliveryFee;
   // Sprint 3E: tiada gate poskod — CTA sentiasa aktif bila troli ada item & stok OK.
   // Semakan poskod kekal sebagai nasihat (papar kos bila dibuat).
@@ -183,12 +201,16 @@ export function SfCart() {
             {isKV && (
               <p className="flex items-center gap-1 text-[12px] text-emerald-700 font-semibold mt-2">
                 <Check className="h-3.5 w-3.5 shrink-0" />
-                <span>{pcRes?.area}{pcRes?.city ? `, ${pcRes.city}` : ""} — Lembah Klang · {freeApplied ? "penghantaran PERCUMA" : `kos RM${deliveryFee.toFixed(2)}`}</span>
+                <span>{pcRes?.area}{pcRes?.city ? `, ${pcRes.city}` : ""} — Lembah Klang · {freeApplied ? "penghantaran PERCUMA" : dryMode ? `Pos Laju / hari sama dari RM${deliveryFee.toFixed(2)}` : `kos RM${deliveryFee.toFixed(2)}`}</span>
               </p>
             )}
             {outsideKV && (
               <p className="text-[12px] text-amber-700 font-semibold mt-2">
-                Luar Lembah Klang — kurier sejuk 1–3 hari, kos ikut berat (disahkan team)
+                {dryMode
+                  ? `Luar Lembah Klang — Pos Laju 2–5 hari bekerja${deliveryFee > 0 ? `, dari RM${deliveryFee.toFixed(2)}` : ""}`
+                  : coldQuoteFee != null
+                    ? `Luar Lembah Klang — dibungkus sejuk dengan ice pack, 1–3 hari, kos RM${coldQuoteFee.toFixed(2)}`
+                    : "Luar Lembah Klang — dibungkus sejuk, 1–3 hari, kos ikut berat (disahkan team)"}
               </p>
             )}
             {!pcChecked && !pcRes?.error && (
@@ -327,7 +349,9 @@ export function SfCart() {
             <span className="text-gray-500">Penghantaran</span>
             <span className="font-bold text-gray-900">
               {mode === "pickup" ? "PERCUMA"
-                : isKV ? (freeApplied ? "PERCUMA" : `RM${deliveryFee.toFixed(2)}`)
+                : freeApplied ? "PERCUMA"
+                : dryMode && dryFees.length > 1 ? `Dari RM${deliveryFee.toFixed(2)}`
+                : isKV || feeQuoted ? `RM${deliveryFee.toFixed(2)}`
                 : outsideKV ? "Ikut berat"
                 : "Dikira semasa bayar"}
             </span>
@@ -335,10 +359,11 @@ export function SfCart() {
           <div className="border-t border-gray-100 pt-2 flex items-center justify-between">
             <span className="text-[14px] font-extrabold text-gray-900">Jumlah</span>
             <span className="text-[17px] font-extrabold text-[#E11D2A]">
-              RM{grandTotal.toFixed(2)}{outsideKV ? "+" : ""}
+              RM{grandTotal.toFixed(2)}{outsideKV && !feeQuoted ? "+" : ""}
             </span>
           </div>
-          {outsideKV && <p className="text-[10.5px] text-gray-400">+ kos kurier sejuk ikut berat (disahkan semasa checkout)</p>}
+          {outsideKV && !feeQuoted && <p className="text-[10.5px] text-gray-400">+ kos penghantaran ikut berat (disahkan semasa checkout)</p>}
+          {dryMode && <p className="text-[10.5px] text-gray-400">Pilih Pos Laju{quote!.options.find((o) => o.id === "sameday")?.available ? " atau hari sama" : ""} semasa checkout</p>}
           {mode === "delivery" && !pcChecked && (
             <p className="text-[10.5px] text-gray-400">Kos penghantaran ikut poskod — disahkan semasa checkout</p>
           )}

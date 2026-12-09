@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Truck, Check, AlertTriangle, Loader2, MapPin } from "lucide-react";
 import { calcDeliveryFee } from "@/lib/delivery-fee";
 import { FREE_DELIVERY_OFF, freeDeliveryActive } from "@/lib/shipping";
+import { useDeliveryQuote } from "@/lib/use-delivery-quote";
 
 const PC_KEY = "sf_postcode"; // sama dengan sf-cart / checkout
 
@@ -37,11 +38,18 @@ export function SfDeliveryEstimate({
   shippable,
   productName,
   freeShip = false,
+  productId,
+  variantId = null,
+  quantity = 1,
 }: {
   subtotal: number; // harga unit × kuantiti (untuk peraturan percuma)
   shippable: boolean; // products.is_shippable — boleh dipos luar Lembah Klang
   productName: string;
   freeShip?: boolean; // variasi terpilih free_shipping (migration 141) → percuma
+  // Migration 185: bila diberi, kos datang dari sebut harga pelayan (Pos Laju untuk barang kering).
+  productId?: string;
+  variantId?: string | null;
+  quantity?: number;
 }) {
   const [pc, setPc] = useState("");
   const [res, setRes] = useState<PcRes | null>(null);
@@ -89,8 +97,18 @@ export function SfDeliveryEstimate({
   const ok = !!res && !res.error;
   const isKV = ok && res.covered === true;
   const knownArea = ok && !!res.area;
+  // Sebut harga pelayan (migration 185) — hanya bila productId diberi & poskod sah.
+  const { quote } = useDeliveryQuote(
+    productId ? [{ product_id: productId, variant_id: variantId ?? null, quantity: Math.max(1, quantity) }] : [],
+    ok && /^\d{5}$/.test(checkedPc) ? checkedPc : null,
+    !!productId && ok,
+  );
+  const dryMode = quote?.mode === "dry";
+  const poslajuOpt = dryMode ? quote!.options.find((o) => o.id === "poslaju" && o.available) : null;
+  const samedayOpt = dryMode ? quote!.options.find((o) => o.id === "sameday" && o.available) : null;
+  const coldQuoteFee = quote && quote.mode === "cold" ? (quote.options.find((o) => o.id === "cold")?.fee ?? null) : null;
   const fee = isKV
-    ? calcDeliveryFee({ subtotal, baseFee: Number(res?.fee ?? 0), freeMin: freeMin ?? FREE_DELIVERY_OFF, hasFreeShipItem: freeShip })
+    ? (coldQuoteFee ?? calcDeliveryFee({ subtotal, baseFee: Number(res?.fee ?? 0), freeMin: freeMin ?? FREE_DELIVERY_OFF, hasFreeShipItem: freeShip }))
     : 0;
   const freeActive = freeMin != null && freeDeliveryActive(freeMin);
   const place = res?.area && res?.city && res.city !== res.area ? `${res.area}, ${res.city}` : res?.area ?? res?.city ?? "";
@@ -132,7 +150,21 @@ export function SfDeliveryEstimate({
 
       {res?.error && <p className="mt-2 text-[12px] font-semibold text-gray-700">{res.error}</p>}
 
-      {isKV && (
+      {isKV && dryMode && (poslajuOpt || samedayOpt) && (
+        <div className="mt-2 text-[12.5px] text-gray-700">
+          <p className="flex items-start gap-1.5 font-semibold text-gray-900">
+            <Check className="h-4 w-4 shrink-0 text-gray-700" aria-hidden />
+            <span>
+              Hantar ke {place || checkedPc} —{" "}
+              {poslajuOpt ? `Pos Laju ${poslajuOpt.fee === 0 ? "percuma" : `RM${poslajuOpt.fee.toFixed(2)}`} · 2–5 hari bekerja` : ""}
+              {poslajuOpt && samedayOpt ? " atau " : ""}
+              {samedayOpt ? `hari sama ${samedayOpt.fee === 0 ? "percuma" : `RM${samedayOpt.fee.toFixed(2)}`}` : ""}
+            </span>
+          </p>
+        </div>
+      )}
+
+      {isKV && !(dryMode && (poslajuOpt || samedayOpt)) && (
         <div className="mt-2 text-[12.5px] text-gray-700">
           <p className="flex items-start gap-1.5 font-semibold text-gray-900">
             <Check className="h-4 w-4 shrink-0 text-gray-700" aria-hidden />
@@ -154,7 +186,11 @@ export function SfDeliveryEstimate({
               <MapPin className="h-4 w-4 shrink-0 text-gray-700" aria-hidden />
               <span>
                 {knownArea ? `${place}${res?.state ? `, ${res.state}` : ""} — ` : `Poskod ${checkedPc} — `}
-                luar Lembah Klang · kurier {res?.frequency ? res.frequency.toLowerCase() : "1–3 hari"}, kos ikut berat (disahkan team)
+                {poslajuOpt
+                  ? `Pos Laju ${poslajuOpt.fee === 0 ? "percuma" : `RM${poslajuOpt.fee.toFixed(2)}`} · 2–5 hari bekerja`
+                  : coldQuoteFee != null
+                    ? `luar Lembah Klang · dibungkus sejuk dengan ice pack, ${res?.frequency ? res.frequency.toLowerCase() : "1–3 hari"}, RM${coldQuoteFee.toFixed(2)}`
+                    : `luar Lembah Klang · kurier ${res?.frequency ? res.frequency.toLowerCase() : "1–3 hari"}, kos ikut berat (disahkan team)`}
               </span>
             </>
           ) : (

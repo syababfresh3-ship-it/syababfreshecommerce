@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback, Suspense } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCartStore } from '@/lib/stores/cart'
 import { createClient } from '@/lib/supabase/client'
@@ -8,6 +8,8 @@ import { toast } from 'sonner'
 import { trackInitiateCheckout } from '@/lib/tracking'
 import { freeDeliveryActive } from '@/lib/shipping'
 import { calcDeliveryFee } from '@/lib/delivery-fee'
+import { useDeliveryQuote } from '@/lib/use-delivery-quote'
+import type { ShippingOption } from '@/lib/delivery-quote-core'
 import { evaluatePromo, PROMO_ERRORS, type PromoItem, type PromoType } from '@/lib/promo-rules'
 import {
   MALAYSIA_STATES, validateCheckoutForm, firstErrorField, buildManualAddress,
@@ -138,7 +140,10 @@ export default function CheckoutPage() {
   // Free shipping per-variasi (migration 141): mana-mana item ada variasi free_shipping → seluruh order percuma.
   const hasFreeShipItem = items.some(({ variant }) => !!variant?.free_shipping)
   // Fix 5: kiraan dikongsi dengan Troli (lib/delivery-fee) — troli & checkout papar nilai sama.
-  const deliveryFee = calcDeliveryFee({ subtotal, baseFee: zoneBaseFee, freeMin: freeDeliveryMin, isPickup, hasFreeShipItem })
+  // Kini FALLBACK sahaja: kos sebenar datang dari sebut harga pelayan di bawah (migration 185).
+  const baseDeliveryFee = calcDeliveryFee({ subtotal, baseFee: zoneBaseFee, freeMin: freeDeliveryMin, isPickup, hasFreeShipItem })
+  // Pilihan kurier barang kering (migration 185). `deliveryMethod` kekal sumber kebenaran pickup.
+  const [shippingOption, setShippingOption] = useState<ShippingOption>('cold')
 
   // Item troli dalam bentuk yang difahami lib/promo-rules — untuk kod berskop
   // (produk/kategori tertentu). Server tetap sahkan semula.
@@ -201,6 +206,32 @@ export default function CheckoutPage() {
   // + dedup payload capture terakhir (elak POST berulang untuk snapshot sama).
   const [recovered, setRecovered] = useState<RecoveredInfo | null>(null)
   const lastCaptureRef = useRef('')
+
+  // ── Sebut harga penghantaran (migration 185) ─────────────────────────────
+  // Pelayar TAK boleh tentukan sendiri troli sejuk/kering (item dari grid katalog tiada is_cold) —
+  // /api/delivery/quote (helper sama dengan route pesanan) jadi penentu. quote null (ralat /
+  // belum ada poskod) → jatuh balik ke calcDeliveryFee (kelakuan lama).
+  const quotePostcode = useMemo(() => {
+    const isManual = savedAddresses.length === 0 || selectedAddressId === '__manual__'
+    const pc = !isManual ? (savedAddresses.find(a => a.id === selectedAddressId)?.postcode ?? manualPostcode) : manualPostcode
+    return pc && /^\d{5}$/.test(pc) ? pc : null
+  }, [savedAddresses, selectedAddressId, manualPostcode])
+  const quoteLines = useMemo(
+    () => items.map(({ product, variant, quantity }) => ({ product_id: product.id, variant_id: variant?.id ?? null, quantity })),
+    [items],
+  )
+  const { quote } = useDeliveryQuote(quoteLines, quotePostcode, items.length > 0)
+  const dryMode = quote?.mode === 'dry'
+  // Pilihan berkesan: mod kering → pilihan pengguna jika tersedia, selainnya lalai pelayan; mod sejuk → 'cold'.
+  const effectiveOption: ShippingOption = (() => {
+    if (!quote || quote.mode !== 'dry') return 'cold'
+    const pref = quote.options.find(o => o.id === shippingOption && o.available)
+    if (pref && pref.id !== 'cold') return shippingOption
+    return quote.default === 'sameday' || quote.default === 'poslaju' ? quote.default : 'cold'
+  })()
+  const quotedOption = quote && !isPickup ? quote.options.find(o => o.id === effectiveOption) : null
+  const deliveryFee = isPickup ? 0 : quotedOption ? quotedOption.fee : baseDeliveryFee
+  const isPoslaju = !isPickup && effectiveOption === 'poslaju'
 
   useEffect(() => {
     if (items.length > 0) trackInitiateCheckout(getTotal())
@@ -631,6 +662,7 @@ export default function CheckoutPage() {
           payment_method: form.payment_method,
           delivery_method: deliveryMethod,
           pickup_date: isPickup ? pickupDate : null,
+          shipping_option: isPickup ? null : effectiveOption,   // migration 185
           notes: form.notes || null,
           promo_code: appliedPromo?.code ?? null,
           website,
@@ -639,6 +671,7 @@ export default function CheckoutPage() {
       if (!guestRes.ok) {
         const err = await guestRes.json().catch(() => ({}))
         if (err.code === 'COD_OTP_REQUIRED') setCodOtp({ required: true, verified: false })
+        if (err.code === 'SHIPPING_OPTION_UNAVAILABLE') setShippingOption('cold')   // kembali ke lalai pelayan
         toast.error(err.error ?? 'Gagal buat pesanan. Cuba lagi.')
         setLoading(false)
         return
@@ -675,9 +708,10 @@ export default function CheckoutPage() {
         delivery_address: isPickup
           ? `${form.recipient_name} | ${form.phone}\nAmbil Sendiri — ${STORE.name}, Bangi`
           : `${form.recipient_name} | ${form.phone}\n${addressToSend}`,
-        delivery_slot: isPickup ? null : (isNationwide ? null : (slots.find(s => s.value === form.delivery_slot)?.label ?? null)),
+        delivery_slot: isPickup || isPoslaju ? null : (isNationwide ? null : (slots.find(s => s.value === form.delivery_slot)?.label ?? null)),
         delivery_method: deliveryMethod,
         pickup_date: isPickup ? pickupDate : null,
+        shipping_option: isPickup ? null : effectiveOption,   // migration 185
         notes: form.notes || null,
         promo_code: appliedPromo?.code ?? null,
         use_points: usePoints,
@@ -687,6 +721,7 @@ export default function CheckoutPage() {
     if (!orderRes.ok) {
       const err = await orderRes.json().catch(() => ({}))
       if (err.code === 'COD_OTP_REQUIRED') setCodOtp({ required: true, verified: false })
+      if (err.code === 'SHIPPING_OPTION_UNAVAILABLE') setShippingOption('cold')
       toast.error(err.error ?? 'Gagal buat pesanan. Cuba lagi.')
       setLoading(false)
       return
@@ -887,7 +922,47 @@ export default function CheckoutPage() {
         </div>
 
         {/* ── Kaedah terima: Penghantaran vs Ambil Sendiri ── */}
-        {pickupEnabled && (
+        {/* Troli barang kering (migration 185): senarai pilihan kurier dari sebut harga pelayan.
+            Troli ada buah segar / suis mati / belum ada poskod → toggle dua butang sedia ada. */}
+        {dryMode && quote ? (
+        <div className={card}>
+          <div className="px-4 pt-4 pb-4">
+            <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest mb-2">Kaedah Penghantaran</p>
+            <div className="space-y-2">
+              {(['sameday', 'poslaju', 'pickup'] as const).map(id => {
+                const o = quote.options.find(x => x.id === id)
+                if (!o || (id === 'pickup' && !pickupEnabled)) return null
+                const selected = id === 'pickup' ? isPickup : (!isPickup && effectiveOption === id)
+                const Icon = id === 'pickup' ? Store : id === 'sameday' ? Truck : PackageCheck
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={!o.available}
+                    onClick={() => { if (id === 'pickup') setDeliveryMethod('pickup'); else { setDeliveryMethod('delivery'); setShippingOption(id) } }}
+                    className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl border-2 text-left transition-all active:scale-[0.99] ${
+                      selected ? 'border-[#EC5460] bg-[#FDECEC]' : 'border-gray-100 bg-white'
+                    } ${!o.available ? 'opacity-50' : ''}`}
+                  >
+                    <Icon className={`h-4 w-4 shrink-0 ${selected ? 'text-[#A01018]' : 'text-gray-400'}`} />
+                    <span className="flex-1 min-w-0">
+                      <span className={`block text-sm font-semibold ${selected ? 'text-[#A01018]' : 'text-gray-800'}`}>{o.label}</span>
+                      <span className="block text-[11px] text-gray-500">
+                        {o.available
+                          ? (id === 'poslaju' && o.chargeableKg ? `${o.eta} · ${o.chargeableKg.toFixed(1)} kg termasuk kotak` : o.eta)
+                          : o.reason}
+                      </span>
+                    </span>
+                    <span className={`text-sm font-bold tabular-nums ${selected ? 'text-[#A01018]' : 'text-gray-700'}`}>
+                      {o.fee === 0 ? 'Percuma' : `RM${o.fee.toFixed(2)}`}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+        ) : pickupEnabled && (
         <div className={card}>
           <div className="px-4 pt-4 pb-4">
             <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest mb-2">Kaedah Terima</p>
@@ -911,6 +986,9 @@ export default function CheckoutPage() {
                 <Store className="h-4 w-4" /> Ambil Sendiri
               </button>
             </div>
+            {quote?.needsCold && quote.hasDryItems && (
+              <p className="mt-2 text-[11px] text-gray-500">Troli ada buah segar — semua item dibungkus sejuk dengan ice pack.</p>
+            )}
           </div>
         </div>
         )}
@@ -1153,7 +1231,7 @@ export default function CheckoutPage() {
                   <div className="space-y-1.5">
                     {isNationwide ? (
                       <p className="text-xs text-[#C81824] font-semibold flex items-center gap-1">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Boleh dihantar ke seluruh Malaysia — anggaran 1–3 hari bekerja
+                        <CheckCircle2 className="h-3.5 w-3.5" /> {dryMode ? 'Boleh dihantar dengan Pos Laju — 2–5 hari bekerja' : 'Boleh dihantar ke seluruh Malaysia — anggaran 1–3 hari bekerja'}
                       </p>
                     ) : (
                       <>
@@ -1181,7 +1259,7 @@ export default function CheckoutPage() {
               <div className="mt-2 space-y-1.5">
                 {isNationwide ? (
                   <p className="text-xs text-[#C81824] font-semibold flex items-center gap-1">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Boleh dihantar ke seluruh Malaysia — anggaran 1–3 hari bekerja
+                    <CheckCircle2 className="h-3.5 w-3.5" /> {dryMode ? 'Boleh dihantar dengan Pos Laju — 2–5 hari bekerja' : 'Boleh dihantar ke seluruh Malaysia — anggaran 1–3 hari bekerja'}
                   </p>
                 ) : (
                   <>
@@ -1218,17 +1296,27 @@ export default function CheckoutPage() {
           <div className="px-4 pt-4 pb-3">
             <p className="text-[10px] font-extrabold text-gray-400 uppercase tracking-widest mb-0.5">Masa Penghantaran</p>
             <p className="text-[11px] text-gray-400">
-              {isNationwide ? 'Dihantar dengan lori sejuk beku' : 'Anggaran 24 jam selepas pesanan disahkan'}
+              {isPoslaju ? 'Pos Laju · 2–5 hari bekerja' : isNationwide ? 'Dibungkus sejuk dengan ice pack' : 'Anggaran 24 jam selepas pesanan disahkan'}
             </p>
           </div>
 
-          {isNationwide ? (
+          {isPoslaju ? (
+            <div className="px-4 pb-4">
+              <div className="bg-gray-50 border border-gray-200 rounded-xl px-4 py-3.5 flex items-start gap-3">
+                <PackageCheck className="h-4 w-4 text-gray-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-bold text-gray-900">2–5 Hari Bekerja</p>
+                  <p className="text-[11px] text-gray-500 mt-0.5">Dihantar dengan Pos Laju ke seluruh Malaysia. Nombor tracking dihantar bila bungkusan keluar.</p>
+                </div>
+              </div>
+            </div>
+          ) : isNationwide ? (
             <div className="px-4 pb-4">
               <div className="bg-[#FDECEC] border border-[#F3AEB4] rounded-xl px-4 py-3.5 flex items-start gap-3">
                 <Truck className="h-4 w-4 text-[#C81824] shrink-0 mt-0.5" />
                 <div>
                   <p className="text-sm font-bold text-[#A01018]">1–3 Hari Bekerja</p>
-                  <p className="text-[11px] text-gray-500 mt-0.5">Penghantaran lori sejuk beku ke seluruh Malaysia. Anda akan dihubungi untuk pengesahan tarikh.</p>
+                  <p className="text-[11px] text-gray-500 mt-0.5">Dibungkus dalam kotak sejuk dengan ice pack dan dihantar ke seluruh Malaysia. Anda akan dihubungi untuk pengesahan tarikh.</p>
                 </div>
               </div>
             </div>
@@ -1258,7 +1346,7 @@ export default function CheckoutPage() {
               <span className="text-xs text-gray-500">Kos penghantaran</span>
             </div>
             <span className={`text-xs font-bold ${deliveryFee === 0 ? 'text-[#C81824]' : 'text-gray-900'}`}>
-              {deliveryFee === 0 ? '✓ Percuma' : isNationwide ? 'Ikut berat' : `RM${deliveryFee.toFixed(2)}`}
+              {deliveryFee === 0 ? '✓ Percuma' : isNationwide && !quote ? 'Ikut berat' : `RM${deliveryFee.toFixed(2)}`}
             </span>
           </div>
         </div>
@@ -1442,12 +1530,12 @@ export default function CheckoutPage() {
                 <span className="text-gray-700 tabular-nums">RM{subtotal.toFixed(2)}</span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-gray-400">Kos penghantaran</span>
+                <span className="text-gray-400">Kos penghantaran{isPoslaju ? ' (Pos Laju)' : !isPickup && effectiveOption === 'sameday' ? ' (hari sama)' : ''}</span>
                 <span className={`tabular-nums ${deliveryFee === 0 ? 'text-[#C81824] font-semibold' : 'text-gray-700'}`}>
-                  {deliveryFee === 0 ? '✓ Percuma' : isNationwide ? 'Ikut berat' : `RM${deliveryFee.toFixed(2)}`}
+                  {deliveryFee === 0 ? '✓ Percuma' : isNationwide && !quote ? 'Ikut berat' : `RM${deliveryFee.toFixed(2)}`}
                 </span>
               </div>
-              {isNationwide && (
+              {isNationwide && !quote && (
                 <p className="text-[11px] text-blue-500 bg-blue-50 rounded-lg px-2.5 py-1.5">
                   Kos penghantaran courier dikira berdasarkan berat item
                 </p>

@@ -319,7 +319,7 @@ export function SfProduct({
           </div>
 
           {/* Anggaran penghantaran ikut poskod (nasihat; disahkan semula di Checkout) */}
-          <SfDeliveryEstimate subtotal={total} shippable={product.is_shippable !== false} productName={cleanName} freeShip={!!variant?.free_shipping} />
+          <SfDeliveryEstimate subtotal={total} shippable={product.is_shippable !== false} productName={cleanName} freeShip={!!variant?.free_shipping} productId={product.id} variantId={variant?.id ?? null} quantity={qty} />
 
           {/* Benefit chips */}
           <div className="grid grid-cols-3 gap-2 mt-4">

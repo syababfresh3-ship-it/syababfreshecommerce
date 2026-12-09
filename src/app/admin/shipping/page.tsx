@@ -13,14 +13,21 @@ import type { ShippingCarrier } from '@/types'
 interface WeightTier {
   id: string
   carrier_id: string
+  zone?: string | null   // migration 185: null = all areas; Pos Laju uses 'semenanjung' | 'sabah_sarawak'
   min_kg: number
   max_kg: number | null
   fee: number
 }
 
-const TIER_CARRIERS = [
-  { id: 'ninja_cold', label: 'Ninja Van Cold — Outside Klang Valley' },
+// One table per carrier + zone. Ninja Cold rows have zone null (unchanged). Pos Laju (dry goods,
+// migration 185) is split by zone because East Malaysia rates differ.
+const TIER_CARRIERS: { key: string; carrier_id: string; zone: 'semenanjung' | 'sabah_sarawak' | null; label: string; sub: string }[] = [
+  { key: 'ninja_cold', carrier_id: 'ninja_cold', zone: null,            label: 'Fresh Fruit — Outside Klang Valley (foam box + ice pack)', sub: 'Carts with any fresh item, outside KV. Weight includes the fresh packaging allowance below. Internal id stays ninja_cold.' },
+  { key: 'poslaju_sem', carrier_id: 'poslaju',  zone: 'semenanjung',   label: 'Pos Laju — Semenanjung',               sub: 'Dry goods only (kurma, kismis, kacang). Weight includes the packaging allowance below.' },
+  { key: 'poslaju_ss',  carrier_id: 'poslaju',  zone: 'sabah_sarawak', label: 'Pos Laju — Sabah / Sarawak / Labuan',  sub: 'Dry goods only. Postcodes 87–98.' },
 ]
+const tierMatches = (t: WeightTier, c: { carrier_id: string; zone: string | null }) =>
+  t.carrier_id === c.carrier_id && (c.zone == null ? t.zone == null : t.zone === c.zone)
 
 const CARRIER_META: Record<string, { icon: React.ElementType; color: string; bg: string }> = {
   poslaju:    { icon: Package, color: 'text-red-600',    bg: 'bg-red-100'    },
@@ -62,7 +69,43 @@ export default function ShippingPage() {
   const [tiersLoading, setTiersLoading] = useState(true)
   const [editingTier, setEditingTier] = useState<string | null>(null) // tier id being edited
   const [editValues, setEditValues] = useState<{ min_kg: string; max_kg: string; fee: string }>({ min_kg: '', max_kg: '', fee: '' })
-  const [newTier, setNewTier] = useState<{ min_kg: string; max_kg: string; fee: string } | null>(null)
+  const [newTier, setNewTier] = useState<{ min_kg: string; max_kg: string; fee: string; section: string } | null>(null)
+  // Dry-goods delivery options (migration 185): master switch + Pos Laju packaging allowance
+  const [dryEnabled, setDryEnabled] = useState(false)
+  const [dryToggling, setDryToggling] = useState(false)
+  const [packingGrams, setPackingGrams] = useState('200')
+  const [coldPackingGrams, setColdPackingGrams] = useState('0')
+  const [packingSaving, setPackingSaving] = useState(false)
+  useEffect(() => {
+    fetch('/api/settings/delivery').then(r => r.json()).then(d => {
+      if (typeof d?.dry_delivery_enabled === 'boolean') setDryEnabled(d.dry_delivery_enabled)
+      if (d?.poslaju_packing_grams != null) setPackingGrams(String(d.poslaju_packing_grams))
+      if (d?.cold_packing_grams != null) setColdPackingGrams(String(d.cold_packing_grams))
+    }).catch(() => {})
+  }, [])
+  async function toggleDry() {
+    setDryToggling(true)
+    const next = !dryEnabled
+    const res = await fetch('/api/admin/settings', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: 'dry_delivery_enabled', value: next ? 'true' : 'false' }),
+    })
+    if (!res.ok) toast.error('Failed to update')
+    else { setDryEnabled(next); toast.success(next ? 'Dry-goods options enabled' : 'Dry-goods options disabled') }
+    setDryToggling(false)
+  }
+  async function savePacking() {
+    const dry = Number(packingGrams), cold = Number(coldPackingGrams)
+    if (![dry, cold].every(n => Number.isFinite(n) && n >= 0 && n <= 5000)) { toast.error('Enter 0–5000 g'); return }
+    setPackingSaving(true)
+    const put = (key: string, n: number) => fetch('/api/admin/settings', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, value: String(Math.round(n)) }),
+    })
+    const [a, b] = await Promise.all([put('poslaju_packing_grams', dry), put('cold_packing_grams', cold)])
+    if (!a.ok || !b.ok) toast.error('Failed to save'); else toast.success('Packaging allowances saved')
+    setPackingSaving(false)
+  }
   const [savingTier, setSavingTier] = useState(false)
 
   // Self-collect (pickup) — global on/off for the checkout option
@@ -112,7 +155,7 @@ export default function ShippingPage() {
 
   async function loadTiers() {
     setTiersLoading(true)
-    const res = await fetch('/api/admin/shipping/weight-tiers?carrier_id=ninja_cold')
+    const res = await fetch('/api/admin/shipping/weight-tiers')   // all carriers; filtered per section below
     const json = await res.json()
     setTiers(json.tiers ?? [])
     setTiersLoading(false)
@@ -151,18 +194,20 @@ export default function ShippingPage() {
 
   async function addTier() {
     if (!newTier) return
+    const section = TIER_CARRIERS.find(c => c.key === newTier.section) ?? TIER_CARRIERS[0]
     setSavingTier(true)
     const res = await fetch('/api/admin/shipping/weight-tiers', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        carrier_id: 'ninja_cold',
+        carrier_id: section.carrier_id,
+        zone: section.zone,
         min_kg: parseFloat(newTier.min_kg),
         max_kg: newTier.max_kg.trim() === '' ? null : parseFloat(newTier.max_kg),
         fee: parseFloat(newTier.fee),
       }),
     })
-    if (!res.ok) { toast.error('Failed to add'); setSavingTier(false); return }
+    if (!res.ok) { const j = await res.json().catch(() => ({})); toast.error(j.error ?? 'Failed to add'); setSavingTier(false); return }
     toast.success('Tier added')
     setNewTier(null)
     await loadTiers()
@@ -269,6 +314,66 @@ export default function ShippingPage() {
             {pickupToggling && <Loader2 className="h-3 w-3 animate-spin text-gray-400" />}
           </span>
         </button>
+      </div>
+
+      {/* Dry-goods delivery options (migration 185): Pos Laju by weight + sameday Lalamove (KV) for
+          carts WITHOUT fresh fruit. Carts with any fresh item keep the cold-chain fee as before. */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 mb-3 flex items-center gap-4">
+        <div className="p-3 rounded-xl shrink-0 bg-gray-100">
+          <Package className="h-5 w-5 text-gray-700" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="font-bold text-gray-900 leading-tight">Dry-Goods Delivery Options (Pos Laju / Sameday)</p>
+          <p className="text-xs text-gray-400 mt-0.5">Carts with only dry items (products not marked &quot;Item sejuk&quot;) can choose Pos Laju by weight, sameday Lalamove (Klang Valley) or pickup. Any fresh item → cold-chain fee as usual. Enable only after Pos Laju rates below are correct.</p>
+        </div>
+        <span className={`text-xs font-semibold px-2.5 py-1 rounded-lg border shrink-0 ${
+          dryEnabled ? 'bg-gray-900 text-white border-gray-900' : 'bg-gray-50 text-gray-400 border-gray-200'
+        }`}>
+          {dryEnabled ? 'On' : 'Off'}
+        </span>
+        <button
+          onClick={toggleDry}
+          disabled={dryToggling}
+          className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-50 ${
+            dryEnabled ? 'bg-gray-800' : 'bg-gray-200'
+          }`}
+        >
+          <span className={`inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-200 flex items-center justify-center ${
+            dryEnabled ? 'translate-x-5' : 'translate-x-0'
+          }`}>
+            {dryToggling && <Loader2 className="h-3 w-3 animate-spin text-gray-400" />}
+          </span>
+        </button>
+      </div>
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 mb-3 flex items-center gap-4">
+        <div className="p-3 rounded-xl shrink-0 bg-gray-100">
+          <Scale className="h-5 w-5 text-gray-700" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="font-bold text-gray-900 leading-tight">Packaging Allowances</p>
+          <p className="text-xs text-gray-400 mt-0.5">Added once per parcel to the total item weight before the weight tier is chosen. Dry goods: plain box (e.g. 5000 g carton → 5200 g). Fresh fruit: foam box + ice pack, applies to the outside-KV tiers only (KV flat fee unchanged).</p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <label className="text-xs text-gray-500">Dry</label>
+          <input
+            type="number" min="0" max="5000" step="50"
+            value={packingGrams}
+            onChange={e => setPackingGrams(e.target.value)}
+            className="w-20 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-gray-400"
+          />
+          <span className="text-xs text-gray-500">g</span>
+          <label className="ml-2 text-xs text-gray-500">Fresh</label>
+          <input
+            type="number" min="0" max="5000" step="50"
+            value={coldPackingGrams}
+            onChange={e => setColdPackingGrams(e.target.value)}
+            className="w-20 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-gray-400"
+          />
+          <span className="text-xs text-gray-500">g</span>
+          <button onClick={savePacking} disabled={packingSaving} className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 text-white text-xs font-semibold rounded-xl hover:bg-gray-700 disabled:opacity-50 transition-colors">
+            {packingSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}Save
+          </button>
+        </div>
       </div>
 
       {loading ? (
@@ -409,14 +514,14 @@ export default function ShippingPage() {
         </div>
 
         {TIER_CARRIERS.map(carrier => (
-          <div key={carrier.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden mb-4">
+          <div key={carrier.key} className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden mb-4">
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
               <div>
                 <p className="font-bold text-gray-900 text-sm">{carrier.label}</p>
-                <p className="text-xs text-gray-400 mt-0.5">Rates used for orders outside Klang Valley</p>
+                <p className="text-xs text-gray-400 mt-0.5">{carrier.sub}</p>
               </div>
               <button
-                onClick={() => setNewTier({ min_kg: '', max_kg: '', fee: '' })}
+                onClick={() => setNewTier({ min_kg: '', max_kg: '', fee: '', section: carrier.key })}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 text-white text-xs font-semibold rounded-xl hover:bg-gray-700 transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />Add Tier
@@ -438,7 +543,7 @@ export default function ShippingPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {tiers.filter(t => t.carrier_id === carrier.id).map(tier => (
+                  {tiers.filter(t => tierMatches(t, carrier)).map(tier => (
                     <tr key={tier.id} className={editingTier === tier.id ? 'bg-blue-50' : 'hover:bg-gray-50'}>
                       <td className="px-5 py-3">
                         {editingTier === tier.id ? (
@@ -508,7 +613,7 @@ export default function ShippingPage() {
                   ))}
 
                   {/* Add new tier row */}
-                  {newTier && (
+                  {newTier && newTier.section === carrier.key && (
                     <tr className="bg-green-50">
                       <td className="px-5 py-3">
                         <div className="flex items-center gap-2">
@@ -559,7 +664,7 @@ export default function ShippingPage() {
                     </tr>
                   )}
 
-                  {tiers.filter(t => t.carrier_id === carrier.id).length === 0 && !newTier && (
+                  {tiers.filter(t => tierMatches(t, carrier)).length === 0 && !(newTier && newTier.section === carrier.key) && (
                     <tr>
                       <td colSpan={3} className="px-5 py-8 text-center text-sm text-gray-400">
                         No tiers yet. Click "Add Tier" to start.

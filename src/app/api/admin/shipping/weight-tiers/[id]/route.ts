@@ -14,7 +14,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!await assertAdmin()) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const { id } = await params
   const body = await req.json()
-  const { min_kg, max_kg, fee } = body
+  const { min_kg, max_kg, fee, zone } = body
+  if ('zone' in body && zone != null && zone !== 'semenanjung' && zone !== 'sabah_sarawak')
+    return NextResponse.json({ error: 'zone tidak sah' }, { status: 400 })
 
   const admin = createAdminClient()
   const { data, error } = await admin
@@ -23,6 +25,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ...(min_kg != null && { min_kg: Number(min_kg) }),
       ...('max_kg' in body && { max_kg: max_kg != null ? Number(max_kg) : null }),
       ...(fee != null && { fee: Number(fee) }),
+      ...('zone' in body && { zone: zone ?? null }),   // migration 185
     })
     .eq('id', id)
     .select('*')

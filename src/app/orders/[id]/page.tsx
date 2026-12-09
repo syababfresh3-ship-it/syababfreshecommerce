@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { shippingOptionSuffix } from '@/lib/delivery-quote-core'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { StoreLayout } from '@/components/layout/store-layout'
 import { notFound, redirect } from 'next/navigation'
@@ -444,7 +445,7 @@ export default async function OrderDetailPage({
               </div>
               <div className="px-4 py-3 border-t border-gray-100 space-y-2">
                 <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">Penghantaran</span>
+                  <span className="text-gray-400">Penghantaran{shippingOptionSuffix(order)}</span>
                   <span className={`tabular-nums font-medium ${Number(order.delivery_fee) === 0 ? 'text-brand-red-600' : 'text-gray-700'}`}>
                     {Number(order.delivery_fee) === 0 ? '✓ Percuma' : `RM${Number(order.delivery_fee).toFixed(2)}`}
                   </span>
@@ -648,7 +649,7 @@ export default async function OrderDetailPage({
               </div>
               <div className="px-4 py-3 border-t border-gray-100 space-y-2">
                 <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">Penghantaran</span>
+                  <span className="text-gray-400">Penghantaran{shippingOptionSuffix(order)}</span>
                   <span className={`tabular-nums font-medium ${Number(order.delivery_fee) === 0 ? 'text-brand-red-600' : 'text-gray-700'}`}>
                     {Number(order.delivery_fee) === 0 ? '✓ Percuma' : `RM${Number(order.delivery_fee).toFixed(2)}`}
                   </span>

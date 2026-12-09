@@ -12,6 +12,11 @@ import { queueOpsAlert, opsCodText } from '@/lib/ops-alerts'
 import { getCodOtpConfig, isCodVerified } from '@/lib/cod-otp'
 import { isCodBlocked, COD_BLOCKED_MSG } from '@/lib/cod-block'
 import { normalizePhone } from '@/lib/phone'
+import { quoteDelivery } from '@/lib/delivery-quote'
+import { isShippingOption, type ShippingOption } from '@/lib/delivery-quote-core'
+
+// PostgREST bila kolum belum wujud (migration 185 shipping_option belum dijalankan)
+const MISSING_COLUMN = new Set(['42703', 'PGRST204'])
 
 interface CartItem {
   product_id: string
@@ -38,6 +43,7 @@ export async function POST(request: Request) {
     delivery_address, delivery_slot, notes,
     promo_code, use_points,
     delivery_method, pickup_date,
+    shipping_option,   // migration 185: 'cold' | 'poslaju' | 'sameday' (barang kering)
   } = body
 
   const isPickup = delivery_method === 'pickup'
@@ -179,17 +185,12 @@ export async function POST(request: Request) {
     }
   }
 
-  // ── Recalculate delivery fee from DB ─────────────────────────────
+  // ── Kos penghantaran dari DB — helper dikongsi lib/delivery-quote (migration 185) ──
+  // Jalur 'cold' = formula LAMA (zon LK / tier Ninja luar LK / lalai) → numerik sama seperti dulu.
+  // 'poslaju' / 'sameday' (barang kering) hanya diterima kalau helper kata TERSEDIA untuk
+  // troli + poskod ini — klien tak boleh pilih kos lebih murah daripada yang layak.
   const appSettings = await getAppSettings()
-  const FREE_DELIVERY_MIN = Number(appSettings['free_delivery_min'] ?? 80)
   let deliveryFee = Number(appSettings['default_delivery_fee'] ?? 15)
-
-  const KL_STATES = new Set(['Selangor', 'W.P. Kuala Lumpur', 'W.P. Putrajaya'])
-
-  // Free shipping per-variasi (migration 141): mana-mana baris ada variasi
-  // free_shipping → seluruh order percuma.
-  const hasFreeShipVariant = (items as CartItem[]).some(i =>
-    i.variant_id ? !!(variantMap.get(i.variant_id) as any)?.free_shipping : false)
 
   // Zon inactive = kawasan memang tiada penghantaran → tolak (selaras dgn guest
   // order). Diletak SEBELUM logik fee supaya berlaku walau order layak free
@@ -205,43 +206,30 @@ export async function POST(request: Request) {
     }
   }
 
+  let shippingOption: ShippingOption | null = null
   if (isPickup) {
     // Ambil sendiri — tiada caj penghantaran, langkau semua logik zon
     deliveryFee = 0
-  } else if (hasFreeShipVariant || subtotal >= FREE_DELIVERY_MIN) {
-    deliveryFee = 0
-  } else if (postcode && typeof postcode === 'string' && /^\d{5}$/.test(postcode)) {
-    const { data: zone } = await supabase
-      .from('delivery_zones')
-      .select('delivery_fee, state')
-      .eq('postcode', postcode)
-      .maybeSingle()
-
-    if (zone) {
-      // Fallback: detect KL by postcode range if state is null
-      const pc = parseInt(postcode, 10)
-      const isKlByPostcode = !isNaN(pc) &&
-        ((pc >= 40000 && pc <= 48999) || (pc >= 50000 && pc <= 60000) || (pc >= 62000 && pc <= 64000))
-      const isKl = zone.state ? KL_STATES.has(zone.state) : isKlByPostcode
-      if (!isKl) {
-        // Non-KL: use Ninja Cold weight-based pricing
-        const totalWeightKg = orderItemsPayload.reduce(
-          (sum, item) => sum + ((item.weight_grams ?? 500) * item.quantity) / 1000,
-          0
+  } else {
+    const quote = await quoteDelivery(supabase, {
+      items: (items as CartItem[]).map(i => ({ product_id: i.product_id, variant_id: i.variant_id ?? null, quantity: i.quantity })),
+      postcode: typeof postcode === 'string' ? postcode : null,
+      subtotal,
+    })
+    const requested = isShippingOption(shipping_option) ? shipping_option : null
+    if (requested) {
+      const opt = quote.options.find(o => o.id === requested)
+      if (!opt?.available) {
+        return NextResponse.json(
+          { error: 'Kaedah penghantaran tidak tersedia untuk pesanan ini. Sila pilih semula.', code: 'SHIPPING_OPTION_UNAVAILABLE' },
+          { status: 400 },
         )
-        const { data: tier } = await supabase
-          .from('shipping_weight_tiers')
-          .select('fee')
-          .eq('carrier_id', 'ninja_cold')
-          .lte('min_kg', totalWeightKg)
-          .or(`max_kg.is.null,max_kg.gt.${totalWeightKg}`)
-          .order('min_kg', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-        deliveryFee = tier ? Number(tier.fee) : Number(zone.delivery_fee)
-      } else {
-        deliveryFee = Number(zone.delivery_fee)
       }
+      deliveryFee = opt.fee
+      shippingOption = requested
+    } else {
+      // Klien lama / tiada pilihan dihantar → formula lama (pilihan 'cold')
+      deliveryFee = quote.options.find(o => o.id === 'cold')?.fee ?? deliveryFee
     }
   }
 
@@ -324,9 +312,7 @@ export async function POST(request: Request) {
   }
 
   // ── Create order ──────────────────────────────────────────────────
-  const { data: order, error: orderError } = await supabase
-    .from('orders')
-    .insert({
+  const orderRow: Record<string, unknown> = {
       user_id: user.id,
       order_number: 'TEMP',
       status: 'pending',
@@ -347,9 +333,15 @@ export async function POST(request: Request) {
       pickup_date: isPickup && typeof pickup_date === 'string' && pickup_date ? pickup_date : null,
       notes: notes || null,
       needs_approval: needsApproval,
-    })
-    .select()
-    .single()
+      shipping_option: shippingOption,   // migration 185
+  }
+  const insertOrder = () => supabase.from('orders').insert(orderRow).select().single()
+  let { data: order, error: orderError } = await insertOrder()
+  if (orderError && MISSING_COLUMN.has(orderError.code ?? '')) {
+    // Migration 185 belum dijalankan → buang lajur & ulang (kos sudah dikira, hanya label pilihan hilang)
+    delete orderRow.shipping_option
+    ;({ data: order, error: orderError } = await insertOrder())
+  }
 
   if (orderError || !order) return NextResponse.json({ error: 'Gagal buat pesanan' }, { status: 500 })
 
@@ -423,6 +415,7 @@ export async function POST(request: Request) {
     total,
     subtotal,
     deliveryFee,
+    shippingOption,
     promoDiscount,
     pointsDiscount,
     pointsUsed,
