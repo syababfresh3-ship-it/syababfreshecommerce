@@ -75,12 +75,14 @@ export default function ShippingPage() {
   const [dryToggling, setDryToggling] = useState(false)
   const [packingGrams, setPackingGrams] = useState('200')
   const [coldPackingGrams, setColdPackingGrams] = useState('0')
+  const [poslajuMaxKg, setPoslajuMaxKg] = useState('30')
   const [packingSaving, setPackingSaving] = useState(false)
   useEffect(() => {
     fetch('/api/settings/delivery').then(r => r.json()).then(d => {
       if (typeof d?.dry_delivery_enabled === 'boolean') setDryEnabled(d.dry_delivery_enabled)
       if (d?.poslaju_packing_grams != null) setPackingGrams(String(d.poslaju_packing_grams))
       if (d?.cold_packing_grams != null) setColdPackingGrams(String(d.cold_packing_grams))
+      if (d?.poslaju_max_kg != null) setPoslajuMaxKg(String(d.poslaju_max_kg))
     }).catch(() => {})
   }, [])
   async function toggleDry() {
@@ -95,15 +97,16 @@ export default function ShippingPage() {
     setDryToggling(false)
   }
   async function savePacking() {
-    const dry = Number(packingGrams), cold = Number(coldPackingGrams)
+    const dry = Number(packingGrams), cold = Number(coldPackingGrams), maxKg = Number(poslajuMaxKg)
     if (![dry, cold].every(n => Number.isFinite(n) && n >= 0 && n <= 5000)) { toast.error('Enter 0–5000 g'); return }
+    if (!Number.isFinite(maxKg) || maxKg < 0 || maxKg > 1000) { toast.error('Pos Laju max: enter 0–1000 kg (0 = no limit)'); return }
     setPackingSaving(true)
     const put = (key: string, n: number) => fetch('/api/admin/settings', {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ key, value: String(Math.round(n)) }),
     })
-    const [a, b] = await Promise.all([put('poslaju_packing_grams', dry), put('cold_packing_grams', cold)])
-    if (!a.ok || !b.ok) toast.error('Failed to save'); else toast.success('Packaging allowances saved')
+    const [a, b, c] = await Promise.all([put('poslaju_packing_grams', dry), put('cold_packing_grams', cold), put('poslaju_max_kg', maxKg)])
+    if (!a.ok || !b.ok || !c.ok) toast.error('Failed to save'); else toast.success('Packaging allowances saved')
     setPackingSaving(false)
   }
   const [savingTier, setSavingTier] = useState(false)
@@ -327,7 +330,7 @@ export default function ShippingPage() {
           <p className="text-xs text-gray-400 mt-0.5">Carts with only dry items (products not marked &quot;Item sejuk&quot;) can choose Pos Laju by weight, sameday Lalamove (Klang Valley) or pickup. Any fresh item → cold-chain fee as usual. Enable only after Pos Laju rates below are correct.</p>
         </div>
         <span className={`text-xs font-semibold px-2.5 py-1 rounded-lg border shrink-0 ${
-          dryEnabled ? 'bg-gray-900 text-white border-gray-900' : 'bg-gray-50 text-gray-400 border-gray-200'
+          dryEnabled ? 'bg-green-50 text-green-700 border-green-200' : 'bg-gray-50 text-gray-400 border-gray-200'
         }`}>
           {dryEnabled ? 'On' : 'Off'}
         </span>
@@ -335,7 +338,7 @@ export default function ShippingPage() {
           onClick={toggleDry}
           disabled={dryToggling}
           className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-50 ${
-            dryEnabled ? 'bg-gray-800' : 'bg-gray-200'
+            dryEnabled ? 'bg-green-500' : 'bg-gray-200'
           }`}
         >
           <span className={`inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition-transform duration-200 flex items-center justify-center ${
@@ -351,7 +354,7 @@ export default function ShippingPage() {
         </div>
         <div className="flex-1 min-w-0">
           <p className="font-bold text-gray-900 leading-tight">Packaging Allowances</p>
-          <p className="text-xs text-gray-400 mt-0.5">Added once per parcel to the total item weight before the weight tier is chosen. Dry goods: plain box (e.g. 5000 g carton → 5200 g). Fresh fruit: foam box + ice pack, applies to the outside-KV tiers only (KV flat fee unchanged).</p>
+          <p className="text-xs text-gray-400 mt-0.5">Added once per parcel to the total item weight before the weight tier is chosen. Dry goods: plain box (e.g. 5000 g carton → 5200 g). Fresh fruit: foam box + ice pack, applies to the outside-KV tiers only (KV flat fee unchanged). Pos Laju max: one parcel limit — heavier dry carts are not offered Pos Laju (0 = no limit).</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <label className="text-xs text-gray-500">Dry</label>
@@ -370,6 +373,14 @@ export default function ShippingPage() {
             className="w-20 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-gray-400"
           />
           <span className="text-xs text-gray-500">g</span>
+          <label className="ml-2 text-xs text-gray-500">Pos Laju max</label>
+          <input
+            type="number" min="0" max="1000" step="1"
+            value={poslajuMaxKg}
+            onChange={e => setPoslajuMaxKg(e.target.value)}
+            className="w-16 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right focus:outline-none focus:ring-2 focus:ring-gray-400"
+          />
+          <span className="text-xs text-gray-500">kg</span>
           <button onClick={savePacking} disabled={packingSaving} className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 text-white text-xs font-semibold rounded-xl hover:bg-gray-700 disabled:opacity-50 transition-colors">
             {packingSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}Save
           </button>

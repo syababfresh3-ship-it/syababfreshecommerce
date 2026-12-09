@@ -70,6 +70,7 @@ export async function quoteDelivery(
 
   const packingRaw = num(settings['poslaju_packing_grams'], 200)
   const coldPackingRaw = num(settings['cold_packing_grams'], 0)
+  const poslajuMaxRaw = num(settings['poslaju_max_kg'], 30)
   const quote = computeQuote({
     items,
     subtotal: args.subtotal ?? subtotal,
@@ -83,6 +84,7 @@ export async function quoteDelivery(
       dryEnabled: settings['dry_delivery_enabled'] === 'true',
       poslajuPackingGrams: packingRaw >= 0 && packingRaw <= 5000 ? packingRaw : 200,
       coldPackingGrams: coldPackingRaw >= 0 && coldPackingRaw <= 5000 ? coldPackingRaw : 0,
+      poslajuMaxKg: poslajuMaxRaw >= 0 && poslajuMaxRaw <= 1000 ? poslajuMaxRaw : 30,
     },
   })
   return { ...quote, subtotal: args.subtotal ?? subtotal }

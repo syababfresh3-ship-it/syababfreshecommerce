@@ -76,5 +76,7 @@ insert into public.app_settings (key, value) values ('poslaju_packing_grams', '2
 --    cold_packing_grams    : foam box + ice pack untuk buah segar (pemilik: ~300 g), ditambah SEKALI per bungkusan pada berat
 --                            item sebelum tier luar LK dipilih. 0 = kelakuan lama. Zon LK (kos rata) tidak terjejas.
 insert into public.app_settings (key, value) values ('cold_packing_grams', '300') on conflict (key) do nothing;
+--    poslaju_max_kg        : had berat SATU bungkusan Pos Laju (pemilik: 30 kg). Lebih → Pos Laju tak ditawarkan. Kod lalai 30 bila baris tiada.
+insert into public.app_settings (key, value) values ('poslaju_max_kg', '30') on conflict (key) do nothing;
 
 -- Semakan: select carrier_id, zone, min_kg, max_kg, fee from public.shipping_weight_tiers order by carrier_id, zone, min_kg;

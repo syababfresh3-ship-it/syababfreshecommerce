@@ -17,6 +17,7 @@ export async function GET() {
       dry_delivery_enabled: map.dry_delivery_enabled === 'true',
       poslaju_packing_grams: Number.isFinite(Number(map.poslaju_packing_grams)) ? Number(map.poslaju_packing_grams) : 200,
       cold_packing_grams: Number.isFinite(Number(map.cold_packing_grams)) ? Number(map.cold_packing_grams) : 0,
+      poslaju_max_kg: Number.isFinite(Number(map.poslaju_max_kg)) ? Number(map.poslaju_max_kg) : 30,
     },
     { headers: { 'Cache-Control': 'public, max-age=60, stale-while-revalidate=30' } }
   )

@@ -52,6 +52,7 @@ export interface QuoteSettings {
   dryEnabled: boolean          // dry_delivery_enabled
   poslajuPackingGrams: number  // poslaju_packing_grams — sekali per bungkusan (barang kering)
   coldPackingGrams: number     // cold_packing_grams — foam box + ice pack, sekali per bungkusan (buah segar, tier luar LK)
+  poslajuMaxKg?: number        // poslaju_max_kg — had berat SATU bungkusan Pos Laju (lalai 30 kg; 0 = tiada had)
 }
 
 export interface QuoteInput {
@@ -165,6 +166,8 @@ export function computeQuote(input: QuoteInput): Quote {
   const weightKg = cartWeightKg(items)
   const packing = Number.isFinite(settings.poslajuPackingGrams) && settings.poslajuPackingGrams > 0 ? settings.poslajuPackingGrams : 0
   const poslajuWeightKg = weightKg + packing / 1000   // tak dibundarkan; paparan guna toFixed
+  // Had Pos Laju: satu bungkusan maksimum 30 kg (pemilik, 9 Dis 2026). Lebih daripada itu → Pos Laju tak ditawarkan.
+  const poslajuMaxKg = settings.poslajuMaxKg == null ? 30 : (Number.isFinite(settings.poslajuMaxKg) && settings.poslajuMaxKg >= 0 ? settings.poslajuMaxKg : 30)
   const coldPacking = Number.isFinite(settings.coldPackingGrams) && settings.coldPackingGrams > 0 ? settings.coldPackingGrams : 0
   const coldWeightKg = weightKg + coldPacking / 1000  // buah segar dipos dalam foam box + ice pack (pemilik, 9 Dis 2026)
 
@@ -213,6 +216,7 @@ export function computeQuote(input: QuoteInput): Quote {
   let poslajuTier: WeightTier | null = null
   if (!poslajuReason) {
     if (!settings.dryEnabled || needsCold) poslajuReason = needsCold ? 'Troli ada buah segar — dibungkus sejuk dengan ice pack' : 'Tidak tersedia'
+    else if (poslajuMaxKg > 0 && poslajuWeightKg > poslajuMaxKg) poslajuReason = `Melebihi had Pos Laju ${poslajuMaxKg} kg sebungkusan`
     else {
       poslajuTier = pickTier(tiers, 'poslaju', isEastMalaysia ? 'sabah_sarawak' : 'semenanjung', poslajuWeightKg)
       if (!poslajuTier) poslajuReason = 'Tidak tersedia untuk kawasan ini'

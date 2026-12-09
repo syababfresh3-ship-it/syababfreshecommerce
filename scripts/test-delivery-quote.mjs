@@ -143,3 +143,23 @@ test('tiada poskod → hanya pickup', () => {
   assert.equal(opt(r,'cold').available, false); assert.equal(opt(r,'cold').reason, 'Masukkan poskod')
   assert.equal(opt(r,'pickup').available, true); assert.equal(r.mode, 'cold')
 })
+
+test('had Pos Laju 30 kg sebungkusan: 7 × 5 kg = 35.2 kg → tiada Pos Laju; JB jatuh balik mod cold (Ninja ≥30 = 60), LK masih hari sama', () => {
+  const big = [item({ weight_grams:5000, quantity:7 })]
+  const jb = q(big, '80000', JB)
+  assert.equal(opt(jb,'poslaju').available, false)
+  assert.match(opt(jb,'poslaju').reason, /30 kg/)
+  assert.equal(jb.mode, 'cold'); assert.equal(opt(jb,'cold').fee, 60)
+  const kv = q(big, '43650', KV)
+  assert.equal(kv.mode, 'dry'); assert.equal(opt(kv,'sameday').available, true); assert.equal(kv.default, 'sameday')
+  assert.equal(opt(kv,'poslaju').available, false)
+})
+
+test('had Pos Laju: 29.8 kg + 0.2 kg = 30.0 kg masih lulus; had 0 = tiada had; had 10 dari tetapan', () => {
+  const r30 = q([item({ weight_grams:29800 })], '80000', JB)
+  assert.equal(opt(r30,'poslaju').available, true); assert.equal(opt(r30,'poslaju').chargeableKg.toFixed(1), '30.0')
+  const r0 = q([item({ weight_grams:5000, quantity:7 })], '80000', JB, { poslajuMaxKg:0 })
+  assert.equal(opt(r0,'poslaju').available, true); assert.equal(opt(r0,'poslaju').fee, 22)
+  const r10 = q([item({ weight_grams:5000, quantity:2 })], '80000', JB, { poslajuMaxKg:10 })
+  assert.equal(opt(r10,'poslaju').available, false, '10.2 kg > had 10')
+})
