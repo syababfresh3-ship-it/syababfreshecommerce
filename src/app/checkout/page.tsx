@@ -986,8 +986,11 @@ export default function CheckoutPage() {
                 <Store className="h-4 w-4" /> Ambil Sendiri
               </button>
             </div>
-            {quote?.needsCold && quote.hasDryItems && (
+            {quote?.needsCold && quote.hasDryItems && !quote.blockedReason && (
               <p className="mt-2 text-[11px] text-gray-500">Troli ada buah segar — semua item dibungkus sejuk dengan ice pack.</p>
+            )}
+            {!isPickup && quote?.blockedReason && (
+              <p className="mt-2 text-xs text-red-600 font-semibold">⚠ {quote.blockedReason}. Pilih Ambil Sendiri atau ubah troli.</p>
             )}
           </div>
         </div>
@@ -1229,7 +1232,9 @@ export default function CheckoutPage() {
                 )}
                 {postcodeValid === false && (
                   <div className="space-y-1.5">
-                    {isNationwide ? (
+                    {isNationwide && quote?.blockedReason ? (
+                      <p className="text-xs text-red-500 font-semibold">⚠ {quote.blockedReason}</p>
+                    ) : isNationwide ? (
                       <p className="text-xs text-[#C81824] font-semibold flex items-center gap-1">
                         <CheckCircle2 className="h-3.5 w-3.5" /> {dryMode ? 'Boleh dihantar dengan Pos Laju — 2–5 hari bekerja' : 'Boleh dihantar ke seluruh Malaysia — anggaran 1–3 hari bekerja'}
                       </p>
@@ -1315,8 +1320,8 @@ export default function CheckoutPage() {
               <div className="bg-[#FDECEC] border border-[#F3AEB4] rounded-xl px-4 py-3.5 flex items-start gap-3">
                 <Truck className="h-4 w-4 text-[#C81824] shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-sm font-bold text-[#A01018]">1–3 Hari Bekerja</p>
-                  <p className="text-[11px] text-gray-500 mt-0.5">Dibungkus dalam kotak sejuk dengan ice pack dan dihantar ke seluruh Malaysia. Anda akan dihubungi untuk pengesahan tarikh.</p>
+                  <p className="text-sm font-bold text-[#A01018]">{quote?.blockedReason ? 'Tidak dapat dihantar' : '1–3 Hari Bekerja'}</p>
+                  <p className="text-[11px] text-gray-500 mt-0.5">{quote?.blockedReason ?? 'Dibungkus dalam kotak sejuk dengan ice pack dan dihantar ke seluruh Malaysia. Anda akan dihubungi untuk pengesahan tarikh.'}</p>
                 </div>
               </div>
             </div>
@@ -1346,7 +1351,7 @@ export default function CheckoutPage() {
               <span className="text-xs text-gray-500">Kos penghantaran</span>
             </div>
             <span className={`text-xs font-bold ${deliveryFee === 0 ? 'text-[#C81824]' : 'text-gray-900'}`}>
-              {deliveryFee === 0 ? '✓ Percuma' : isNationwide && !quote ? 'Ikut berat' : `RM${deliveryFee.toFixed(2)}`}
+              {!isPickup && quote?.blockedReason ? '—' : deliveryFee === 0 ? '✓ Percuma' : isNationwide && !quote ? 'Ikut berat' : `RM${deliveryFee.toFixed(2)}`}
             </span>
           </div>
         </div>
@@ -1532,7 +1537,7 @@ export default function CheckoutPage() {
               <div className="flex justify-between text-sm">
                 <span className="text-gray-400">Kos penghantaran{isPoslaju ? ' (Pos Laju)' : !isPickup && effectiveOption === 'sameday' ? ' (hari sama)' : ''}</span>
                 <span className={`tabular-nums ${deliveryFee === 0 ? 'text-[#C81824] font-semibold' : 'text-gray-700'}`}>
-                  {deliveryFee === 0 ? '✓ Percuma' : isNationwide && !quote ? 'Ikut berat' : `RM${deliveryFee.toFixed(2)}`}
+                  {!isPickup && quote?.blockedReason ? '—' : deliveryFee === 0 ? '✓ Percuma' : isNationwide && !quote ? 'Ikut berat' : `RM${deliveryFee.toFixed(2)}`}
                 </span>
               </div>
               {isNationwide && !quote && (
@@ -1621,7 +1626,7 @@ export default function CheckoutPage() {
         <button
           form="checkout-form"
           type="submit"
-          disabled={loading || codBlocked}
+          disabled={loading || codBlocked || (!isPickup && !!quote?.blockedReason)}
           className="w-full flex items-center justify-center gap-2.5 bg-[#E11D2A] disabled:opacity-60 text-white font-bold py-4 rounded-2xl text-base shadow-[0_4px_18px_rgba(225,29,42,0.38)] disabled:opacity-60 active:scale-[0.98] transition-all will-change-transform"
         >
           {loading ? (

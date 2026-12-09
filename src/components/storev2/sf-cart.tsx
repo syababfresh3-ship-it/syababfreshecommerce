@@ -206,7 +206,9 @@ export function SfCart() {
             )}
             {outsideKV && (
               <p className="text-[12px] text-amber-700 font-semibold mt-2">
-                {dryMode
+                {quote?.blockedReason
+                  ? `⚠ ${quote.blockedReason} — pilih Ambil Sendiri atau ubah troli`
+                  : dryMode
                   ? `Luar Lembah Klang — Pos Laju 2–5 hari bekerja${deliveryFee > 0 ? `, dari RM${deliveryFee.toFixed(2)}` : ""}`
                   : coldQuoteFee != null
                     ? `Luar Lembah Klang — dibungkus sejuk dengan ice pack, 1–3 hari, kos RM${coldQuoteFee.toFixed(2)}`
@@ -350,6 +352,7 @@ export function SfCart() {
             <span className="font-bold text-gray-900">
               {mode === "pickup" ? "PERCUMA"
                 : freeApplied ? "PERCUMA"
+                : quote?.blockedReason ? "—"
                 : dryMode && dryFees.length > 1 ? `Dari RM${deliveryFee.toFixed(2)}`
                 : isKV || feeQuoted ? `RM${deliveryFee.toFixed(2)}`
                 : outsideKV ? "Ikut berat"

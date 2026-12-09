@@ -216,6 +216,8 @@ export async function POST(request: Request) {
       postcode: typeof postcode === 'string' ? postcode : null,
       subtotal,
     })
+    // Tiada kurier langsung (cth buah segar ke Sabah/Sarawak/Labuan, zon tak aktif) → tolak walau klien lama tanpa pilihan
+    if (quote.blockedReason) return NextResponse.json({ error: quote.blockedReason, code: 'DELIVERY_UNAVAILABLE' }, { status: 400 })
     const requested = isShippingOption(shipping_option) ? shipping_option : null
     if (requested) {
       const opt = quote.options.find(o => o.id === requested)

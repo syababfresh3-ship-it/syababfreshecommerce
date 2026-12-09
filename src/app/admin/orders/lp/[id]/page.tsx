@@ -13,6 +13,7 @@ import { ResellerDeliveryEdit } from './reseller-delivery-edit'
 import { PaymentDropdown } from '../../order-dropdowns'
 import { CodBlockButton } from '@/components/admin/cod-block-button'
 import { classifyLpSource } from '@/lib/admin-order-filters'
+import { shippingOptionSuffix } from '@/lib/delivery-quote-core'
 
 const statusCls: Record<string, string> = {
   pending:    'bg-yellow-50 text-yellow-700 border-yellow-200',
@@ -136,7 +137,7 @@ export default async function LpOrderDetailPage({ params }: { params: Promise<{ 
                 <ResellerDeliveryEdit orderId={order.id} deliveryFee={Number(order.delivery_fee ?? 0)} />
               ) : (
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Delivery Fee</span>
+                  <span className="text-gray-500">Delivery Fee{shippingOptionSuffix(order)}</span>
                   <span>RM{Number(order.delivery_fee ?? 0).toFixed(2)}</span>
                 </div>
               )}

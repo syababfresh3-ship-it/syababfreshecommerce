@@ -90,6 +90,9 @@ export interface Quote {
   mode: 'cold' | 'dry'
   options: QuoteOption[]
   default: ShippingOptionId
+  /** Tiada kurier langsung untuk troli+poskod ini (poskod kosong / zon tak aktif / buah segar ke Sabah-Sarawak-Labuan /
+   *  troli kering ke Sabah-Sarawak melebihi had Pos Laju). Route pesanan → 400; UI papar sebab & kunci butang. */
+  blockedReason: string | null
 }
 
 export const FREE_DELIVERY_OFF_SENTINEL = 99999
@@ -194,9 +197,16 @@ export function computeQuote(input: QuoteInput): Quote {
   const inactiveReason = 'Penghantaran tidak tersedia ke kawasan ini'
   const deliveryBlocked = noPostcode ? 'Masukkan poskod' : !zoneActive ? inactiveReason : null
 
+  // Sabah / Sarawak / Labuan (pemilik, 9 Dis 2026): buah segar TIDAK dihantar ke sana langsung; barang kering hanya Pos Laju.
+  // Suis mati → troli kering ke sana kekal formula lama (kos lalai), supaya tiada perubahan sebelum pelancaran.
+  const EAST_LABEL = 'Sabah, Sarawak & Labuan'
+  const eastColdReason = !isEastMalaysia ? null
+    : needsCold ? `Buah segar tidak dapat dihantar ke ${EAST_LABEL}`
+    : settings.dryEnabled ? `Ke ${EAST_LABEL} hanya Pos Laju` : null
+  const coldBlocked = deliveryBlocked ?? eastColdReason
   const cold: QuoteOption = {
     id: 'cold', label: 'Penghantaran', eta: coldEta, fee: r2(coldFee),
-    available: !deliveryBlocked, ...(deliveryBlocked ? { reason: deliveryBlocked } : {}),
+    available: !coldBlocked, ...(coldBlocked ? { reason: coldBlocked } : {}),
   }
 
   // ── sameday: Lalamove, Lembah Klang sahaja ───────────────────────────────
@@ -243,11 +253,15 @@ export function computeQuote(input: QuoteInput): Quote {
     avail.sort((a, b) => a.fee - b.fee || (a.id === 'sameday' ? -1 : 1))
     def = avail[0].id
   }
+  // Tiada kurier langsung: poskod/zon, atau Sabah-Sarawak-Labuan tanpa Pos Laju yang layak
+  const blockedReason: string | null = deliveryBlocked
+    ?? (eastColdReason && !poslaju.available && !sameday.available ? (needsCold ? eastColdReason : (poslaju.reason ?? eastColdReason)) : null)
 
   return {
     needsCold, hasDryItems, weightKg, poslajuWeightKg, coldWeightKg, region, isKV, isEastMalaysia, zoneActive,
     mode: dryMode ? 'dry' : 'cold',
     options: [cold, sameday, poslaju, pickup],
     default: def,
+    blockedReason,
   }
 }

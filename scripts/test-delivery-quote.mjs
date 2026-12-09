@@ -59,9 +59,9 @@ test('foam box + ice pack 300 g: segar luar LK 1800 g → 2.1 kg → tier 2–3 
   assert.equal(opt(q([item({ weight_grams:1000 })], '80000', JB, { coldPackingGrams:300 }),'poslaju').fee, 10, 'kering guna kotak 200 g sahaja → 1.2 kg')
 })
 
-test('segar tiada zon (Sabah) → kos lalai, kekal seperti dulu', () => {
-  const r = q([fresh()], '88000', null)
-  assert.equal(r.mode, 'cold'); assert.equal(opt(r,'cold').fee, 15); assert.equal(r.isEastMalaysia, true)
+test('segar tiada zon Semenanjung (tiada baris zon) → kos lalai, kekal seperti dulu', () => {
+  const r = q([fresh()], '80000', null)
+  assert.equal(r.mode, 'cold'); assert.equal(opt(r,'cold').available, true); assert.equal(opt(r,'cold').fee, 15); assert.equal(r.isEastMalaysia, false)
 })
 
 test('free_shipping varian → semua pilihan 0; sentinel 99999 tak pernah percuma', () => {
@@ -111,9 +111,11 @@ test('berat kotak: karton 5000 g + 200 g → 5.2 kg → tier ≥5 (22); kotak 0 
   assert.equal(r2.poslajuWeightKg, 10.2, 'kotak ditambah SEKALI per bungkusan')
 })
 
-test('kering tanpa tier Sabah → jatuh balik mod cold (kelakuan lama)', () => {
+test('kering tanpa tier Sabah (suis hidup) → tiada kurier langsung (kurier sejuk tak ke Sabah); JB tanpa tier → jatuh balik cold lama', () => {
   const r = computeQuote({ items:[item()], subtotal:50, postcode:'88000', zone:null, tiers:[...NINJA, ...POS_SEM], settings:S() })
-  assert.equal(r.mode, 'cold'); assert.equal(opt(r,'cold').available, true); assert.equal(opt(r,'cold').fee, 15)
+  assert.equal(r.mode, 'cold'); assert.equal(opt(r,'cold').available, false); assert.equal(r.blockedReason, 'Tidak tersedia untuk kawasan ini')
+  const jb = computeQuote({ items:[item()], subtotal:50, postcode:'80000', zone:JB, tiers:[...NINJA, ...POS_SS], settings:S() })
+  assert.equal(jb.mode, 'cold'); assert.equal(opt(jb,'cold').available, true); assert.equal(opt(jb,'cold').fee, 15); assert.equal(jb.blockedReason, null)
 })
 
 test('suis mati → kelakuan lama walau troli kering', () => {
@@ -162,4 +164,22 @@ test('had Pos Laju: 29.8 kg + 0.2 kg = 30.0 kg masih lulus; had 0 = tiada had; h
   assert.equal(opt(r0,'poslaju').available, true); assert.equal(opt(r0,'poslaju').fee, 22)
   const r10 = q([item({ weight_grams:5000, quantity:2 })], '80000', JB, { poslajuMaxKg:10 })
   assert.equal(opt(r10,'poslaju').available, false, '10.2 kg > had 10')
+})
+
+test('Sabah/Sarawak/Labuan: buah segar DISEKAT (pemilik 9 Dis); kering hanya Pos Laju; melebihi had → tiada kurier; suis mati → lama', () => {
+  const sg = q([fresh()], '88000', null)
+  assert.equal(opt(sg,'cold').available, false); assert.match(opt(sg,'cold').reason, /Sabah, Sarawak & Labuan/)
+  assert.match(sg.blockedReason, /Buah segar/); assert.equal(sg.mode, 'cold'); assert.equal(opt(sg,'pickup').available, true)
+  const campur = q([item(), fresh()], '93000', null)
+  assert.match(campur.blockedReason, /Buah segar/)
+  const kering = q([item()], '88000', null)
+  assert.equal(kering.blockedReason, null); assert.equal(opt(kering,'poslaju').available, true); assert.equal(opt(kering,'cold').available, false)
+  const berat = q([item({ weight_grams:5000, quantity:7 })], '88000', null)
+  assert.match(berat.blockedReason, /30 kg/); assert.equal(berat.mode, 'cold')
+  const lama = q([item()], '88000', null, { dryEnabled:false })
+  assert.equal(lama.blockedReason, null); assert.equal(opt(lama,'cold').available, true); assert.equal(opt(lama,'cold').fee, 15)
+  const sem = q([fresh()], '80000', JB)
+  assert.equal(sem.blockedReason, null); assert.equal(opt(sem,'cold').available, true)
+  const noPc = q([fresh()], null, null)
+  assert.equal(noPc.blockedReason, 'Masukkan poskod')
 })

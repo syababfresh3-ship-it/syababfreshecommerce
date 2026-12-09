@@ -10,6 +10,7 @@ import { ShipmentPanel } from './shipment-panel'
 import { ReceiptActions } from '../receipt-actions'
 import { InvoiceActions } from './invoice-actions'
 import { DeliveryAddressEdit } from './delivery-address-edit'
+import { shippingOptionSuffix } from '@/lib/delivery-quote-core'
 
 async function getOrder(id: string) {
   const supabase = createClient()
@@ -223,7 +224,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             <span>RM{Number(order.subtotal).toFixed(2)}</span>
           </div>
           <div className="flex justify-between text-sm text-gray-600">
-            <span>Penghantaran</span>
+            <span>Penghantaran{shippingOptionSuffix(order)}</span>
             <span>{Number(order.delivery_fee) === 0 ? 'Percuma' : `RM${Number(order.delivery_fee).toFixed(2)}`}</span>
           </div>
           {Number(order.discount) > 0 && (

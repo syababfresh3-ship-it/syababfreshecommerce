@@ -186,7 +186,9 @@ export function SfDeliveryEstimate({
               <MapPin className="h-4 w-4 shrink-0 text-gray-700" aria-hidden />
               <span>
                 {knownArea ? `${place}${res?.state ? `, ${res.state}` : ""} — ` : `Poskod ${checkedPc} — `}
-                {poslajuOpt
+                {quote?.blockedReason
+                  ? quote.blockedReason
+                  : poslajuOpt
                   ? `Pos Laju ${poslajuOpt.fee === 0 ? "percuma" : `RM${poslajuOpt.fee.toFixed(2)}`} · 2–5 hari bekerja`
                   : coldQuoteFee != null
                     ? `luar Lembah Klang · dibungkus sejuk dengan ice pack, ${res?.frequency ? res.frequency.toLowerCase() : "1–3 hari"}, RM${coldQuoteFee.toFixed(2)}`
