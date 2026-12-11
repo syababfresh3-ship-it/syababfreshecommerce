@@ -16,6 +16,16 @@ import { kurmaAbs, kurmaPath, shopPath } from '@/lib/kurma-host'
 // Data DB berubah (harga/stok) → revalidate 5 minit seperti page kategori kedai.
 export const revalidate = 300
 
+/** Kumpulan seksyen Gift Box Ready Made ikut saiz kotak (ikut token saiz dalam nama; Royal Dates berasingan). */
+function giftBoxGroups<T extends { name: string }>(products: T[]): { label: string; products: T[] }[] {
+  const order = ['Kotak 100g', 'Kotak 200g', 'Kotak 500g', 'Kotak 1kg', 'Royal Dates']
+  const of = (p: T) => /royal dates/i.test(p.name) ? 'Royal Dates'
+    : /\b1kg\b/i.test(p.name) ? 'Kotak 1kg' : /\b500g\b/i.test(p.name) ? 'Kotak 500g' : /\b200g\b/i.test(p.name) ? 'Kotak 200g' : /\b100g\b/i.test(p.name) ? 'Kotak 100g' : 'Lain-lain'
+  const map = new Map<string, T[]>()
+  for (const p of products) { const k = of(p); if (!map.has(k)) map.set(k, []); map.get(k)!.push(p) }
+  return [...order, 'Lain-lain'].filter(k => map.has(k)).map(k => ({ label: k, products: map.get(k)! }))
+}
+
 const RED = '#E11D2A'
 
 export const metadata: Metadata = {
@@ -73,9 +83,21 @@ export default async function KurmaShopPage() {
                 <h2 className="text-[19px] font-black text-gray-900">{s.title}</h2>
                 <span className="text-[12px] text-gray-400 tabular-nums">{s.products.length} produk</span>
               </div>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                {s.products.map(p => <ShopCard key={p.id} product={p} />)}
-              </div>
+              {s.id === 'gift-box' ? (
+                // Gift box ready made: kumpulkan ikut saiz kotak supaya pelanggan banding jenis kurma pada saiz sama
+                giftBoxGroups(s.products).map(g => (
+                  <div key={g.label} className="mb-6">
+                    <h3 className="text-[14px] font-bold text-gray-700 mb-2">{g.label} <span className="text-[12px] font-semibold text-gray-400 tabular-nums">{g.products.length}</span></h3>
+                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                      {g.products.map(p => <ShopCard key={p.id} product={p} />)}
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {s.products.map(p => <ShopCard key={p.id} product={p} />)}
+                </div>
+              )}
             </div>
           ))}
         </section>
