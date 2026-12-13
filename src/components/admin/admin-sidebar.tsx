@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Ban, LayoutDashboard, Package, ShoppingBag, Users, Tag, BarChart2, Image, MapPin, FolderOpen, LogOut, RotateCcw, ChevronRight, ChevronDown, CreditCard, Truck, Megaphone, MessageSquare, MessageCircle, Settings2, Globe, Shield, BookOpen, Store, Inbox, Bot, Calculator, TrendingUp, BellRing, Star, Database, PanelTop, Gift, Box, ExternalLink, Link2, FileText, Receipt, Kanban, ClipboardList, Handshake, Share2, Boxes } from 'lucide-react'
+import { Ban, LayoutDashboard, Package, ShoppingBag, Users, Tag, BarChart2, Image, MapPin, FolderOpen, LogOut, RotateCcw, ChevronRight, ChevronDown, CreditCard, Truck, Megaphone, MessageSquare, MessageCircle, Settings2, Globe, Shield, BookOpen, Store, Inbox, Bot, Calculator, TrendingUp, BellRing, Star, Database, PanelTop, Gift, Box, ExternalLink, Link2, FileText, Receipt, Kanban, ClipboardList, Handshake, Share2, Boxes, Sigma } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useCartStore } from '@/lib/stores/cart'
 import { kurmaPath } from '@/lib/kurma-host'
@@ -139,6 +139,7 @@ const allSections: Section[] = [
       { href: '/admin/kurma',         label: 'Enquiry Gift', icon: Gift },   // peti enquiry web (Studio/LP); deal diurus di Pipeline Gift
       { href: '/admin/kurma/catalog', label: 'Gift Catalog', icon: Box },
       { href: '/admin/kurma/costs',   label: 'Kos & Harga',  icon: Calculator },
+      { href: '/admin/kurma/kalkulator', label: 'Kalkulator Gift', icon: Sigma },   // sebut harga custom gift box ikut Sheet (semua admin / team sales)
       { href: '/admin/borong',        label: 'Kurma Borong', icon: Package },
       // LP awam kurma (kurma.syababfresh.my di production; /kurma di dev) — buka tab baharu, bukan page admin.
       { href: kurmaPath('/'),         label: 'Buka LP Kurma', icon: Link2, external: true },

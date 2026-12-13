@@ -82,6 +82,8 @@ export const DEFAULT_NOTE = 'Thank you for your enquiry. We are pleased to submi
 export const VALID_DAYS = 14
 export const UNITS = ['pcs', 'box', 'kg', 'pack', 'ctn', 'set', 'trip', 'lot', 'unit']
 export const EDITABLE_STATUSES: QuotationStatus[] = ['draft', 'issued']
+/** Kunci sessionStorage pra-isi editor sebut harga dari page lain (Kalkulator Custom Gift) — baca sekali, buang serta-merta. */
+export const QUOTATION_HANDOFF_KEY = 'quotation-handoff'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 export const rm = (n: unknown) => `RM ${Number(n ?? 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`

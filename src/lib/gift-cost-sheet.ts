@@ -29,6 +29,7 @@ export interface GiftCostSheet {
   weights: string[]
   categories?: string[]    // urutan muncul (2027); tiada/kosong = sheet tanpa kategori
   has_komisyen?: boolean   // sheet ada lajur komisyen? (2026 ya, 2027 tiada → kalkulator jangan auto-tambah 2%)
+  sticker?: { sell: number; cost: number; tampal: number; min_pcs: number }   // 2027: konstan sticker logo dari baris pembukaan tab (jual/unit, kos, tampal, minimum keping)
 }
 
 export const r2 = (n: number) => Math.round(n * 100) / 100
@@ -89,11 +90,18 @@ export function parseCsv(text: string): string[][] {
  *  • 2026 "GIFT BOX CUSTOM 2026": Harga · Total Kos Per Box · Profit 1pcs · % PROFIT · ada lajur komisyen
  *  • 2027 "Harga Giftbox 2027": Kategori · Harga jual/unit · Jumlah kos/unit · Untung/unit · Margin (%) · tiada komisyen;
  *    berat ditulis gram tanpa unit ("100", "1,000") → dinormalkan ke "100g"/"1000g".
- *  Header dikesan ikut nama lajur; kategori/kurma/berat dibawa ke bawah bila sel kosong. */
-export function parseGiftCostSheetCsv(csv: string, meta: { version?: string; source_gid?: string } = {}): GiftCostSheet {
+ *  Header dikesan ikut nama lajur; kategori/kurma/berat dibawa ke bawah bila sel kosong.
+ *  `opts.excludeCategory` (13 Dis 2026): langkau kategori yang padan (cth /pouch/i — tab 2027 kini ada 12 kategori
+ *  "Pouch …" ~1,700 baris yang bukan gift box; tanpa tapis, cache app_settings membengkak & dropdown kalkulator bercampur).
+ *  Baris pembukaan (sebelum header) dibaca untuk konstan sticker logo bila ada. */
+export function parseGiftCostSheetCsv(csv: string, meta: { version?: string; source_gid?: string } = {}, opts: { excludeCategory?: RegExp } = {}): GiftCostSheet {
   const grid = parseCsv(csv).map(r => r.map(c => c.trim()))
   const headerIdx = grid.findIndex(r => r.some(c => /jenis kurma/i.test(c)))
   if (headerIdx < 0) throw new Error('Header "Jenis Kurma" tidak dijumpai — pastikan tab yang betul')
+  // Konstan sticker (2027): "Sticker jual/unit (RM) | 0.50 | Kos sticker (RM) | 0.11 | Kos tampal (RM) | 0.20" & "Minimum sticker (pcs) | 100"
+  const preVal = (re: RegExp) => { for (const r of grid.slice(0, headerIdx)) { const i = r.findIndex(c => re.test(c)); if (i >= 0) { const v = parseRm(r[i + 1]); if (Number.isFinite(v)) return v } } return NaN }
+  const st = { sell: preVal(/sticker jual/i), cost: preVal(/^kos sticker/i), tampal: preVal(/kos tampal/i), min_pcs: preVal(/minimum sticker/i) }
+  const sticker = Object.values(st).every(Number.isFinite) ? { sell: r2(st.sell), cost: r2(st.cost), tampal: r2(st.tampal), min_pcs: Math.round(st.min_pcs) } : undefined
   const header = grid[headerIdx].map(h => h.toLowerCase().replace(/\s+/g, ' '))   // header 2027 ada baris baru dalam sel
   const col = (re: RegExp) => header.findIndex(h => re.test(h))
   const C = {
@@ -117,6 +125,7 @@ export function parseGiftCostSheetCsv(csv: string, meta: { version?: string; sou
     if (bandCols && r[bandCols[0]] && r[bandCols[1]] && /pcs|unit|kotak/i.test(r[bandCols[0]])) bands.push({ qty_label: r[bandCols[0]], margin_label: r[bandCols[1]] })
 
     if (O.category >= 0 && r[O.category]) category = r[O.category]
+    if (opts.excludeCategory && category && opts.excludeCategory.test(category)) continue
     if (r[C.kurma]) kurma = r[C.kurma]
     if (r[C.weight]) weight = normWeight(r[C.weight])
     const qty = Number(String(r[C.qty] ?? '').replace(/[^0-9]/g, ''))
@@ -138,5 +147,6 @@ export function parseGiftCostSheetCsv(csv: string, meta: { version?: string; sou
     version: meta.version ?? '2027', source_gid: meta.source_gid ?? '', fetched_at: new Date().toISOString(), rows, bands,
     kurma: uniq(rows.map(r => r.kurma)), weights: uniq(rows.map(r => r.weight)),
     ...(categories.length ? { categories } : {}), has_komisyen: O.komisyen >= 0,
+    ...(sticker ? { sticker } : {}),
   }
 }

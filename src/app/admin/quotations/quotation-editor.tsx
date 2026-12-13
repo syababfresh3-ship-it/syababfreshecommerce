@@ -15,7 +15,7 @@ import { ItemNameInput } from '@/components/admin/item-name-input'
 import { GiftPriceCalculator } from '@/components/admin/gift-price-calculator'
 import { ringgitInWords } from '@/lib/number-words'
 import {
-  DEFAULT_NOTE, DEFAULT_TERMS, UNITS, VALID_DAYS, addDays, calcTotals, isEditable, rm, statusLabel,
+  DEFAULT_NOTE, DEFAULT_TERMS, QUOTATION_HANDOFF_KEY, UNITS, VALID_DAYS, addDays, calcTotals, isEditable, rm, statusLabel,
   type Quotation, type QuotationClient, type QuotationEvent, type QuotationInvoiceRef, type QuotationItem,
 } from '@/lib/quotation'
 
@@ -99,6 +99,9 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
   const [showNotes, setShowNotes] = useState(true)
   const [calcOpen, setCalcOpen] = useState(false)
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Pra-isi dari Kalkulator Custom Gift: undefined = belum dibaca; null = tiada. Disimpan dalam ref supaya larian kedua
+  // effect (StrictMode dev) guna nilai yang sama — sessionStorage sudah dibuang selepas bacaan pertama.
+  const handoffRef = useRef<Partial<Quotation> | null | undefined>(undefined)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -114,7 +117,16 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
         if (!res.ok) toast.error(j.error ?? 'Gagal pra-isi dari gift order')
         setForm(toForm(res.ok ? j : null)); setClientMode(res.ok ? 'new' : 'select')
       } else {
-        setForm(toForm(null)); setClientMode('select')
+        // Pra-isi dari Kalkulator Custom Gift (/admin/kurma/kalkulator → sessionStorage, corak 'blast-handoff'):
+        // baca sekali & buang serta-merta supaya muat semula tidak pra-isi berganda.
+        if (handoffRef.current === undefined) {
+          handoffRef.current = null
+          try {
+            const raw = sessionStorage.getItem(QUOTATION_HANDOFF_KEY)
+            if (raw) { sessionStorage.removeItem(QUOTATION_HANDOFF_KEY); const h = JSON.parse(raw); if (h && Array.isArray(h.items)) { handoffRef.current = h; toast.success('Item dari Kalkulator Custom Gift dipra-isi') } }
+          } catch { /* storan disekat / JSON rosak → borang kosong seperti biasa */ }
+        }
+        setForm(toForm(handoffRef.current)); setClientMode('select')
       }
     } finally { setLoading(false) }
   }, [id, giftOrderId])

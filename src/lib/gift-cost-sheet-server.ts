@@ -15,7 +15,8 @@ export async function fetchGiftCostSheet(): Promise<GiftCostSheet> {
   const ct = res.headers.get('content-type') ?? ''
   const text = await res.text()
   if (!/csv|text\/plain/.test(ct) || /<html/i.test(text.slice(0, 200))) throw new Error('Sheet memulangkan halaman log masuk, bukan CSV — kongsi sheet sebagai "sesiapa dengan pautan"')
-  return parseGiftCostSheetCsv(text, { version: '2027', source_gid: GID })
+  // Kategori "Pouch …" (standing pouch, tab Kalkulator Pembungkusan) bukan gift box → tak disimpan dalam cache
+  return parseGiftCostSheetCsv(text, { version: '2027', source_gid: GID }, { excludeCategory: /pouch/i })
 }
 export async function loadGiftCostSheet(sb: SB): Promise<GiftCostSheet | null> {
   const { data } = await sb.from('app_settings').select('value').eq('key', GIFT_COST_SHEET_KEY).maybeSingle()
