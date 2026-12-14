@@ -51,3 +51,40 @@ sticker, fi, kos tetap dan tiada penjelasan cara kira. Page ini = versi web tab 
 1. Tekan **Tarik dari Sheet** sekali (cache 21 Nov 2026 belum ada 500g kecil untuk 8 kurma; lencana sticker "lalai" → "dari Sheet").
 2. Banding 2–3 senario dengan tab Sheet. Beza ≤ 0.01 pada "Minimum untuk margin" boleh diterima (pembundaran).
 3. Pilihan: had super-admin = tambah `/admin/kurma/kalkulator` ke `SUPER_ONLY_PAGE_PREFIXES`.
+
+## Senarai item & simpanan (14 Dis 2026)
+
+Soalan pemilik: team sale isi hari ini, esok ada pertukaran — boleh simpan & edit, jadi rujukan kos/untung? Pelanggan minta
+3 jenis berbeza — sebut harga ada 3 item? Keputusan: "ok setuju" → dibina kedua-dua.
+
+- **Senarai item** (`CalcSaveItem { id, title, description, query, snapshot }`): setiap kiraan ditambah ke senarai (butang
+  "Tambah ke senarai" / "Kemaskini item #n" / "Tambah sebagai item baharu"; "Buka" muat semula ke kalkulator). `query` =
+  format pautan kalkulator → dinilai semula dengan Sheet semasa (`evalCalcQuery`; kurma/berat yang hilang dari Sheet →
+  amaran, BUKAN diganti senyap). Jumlah pesanan = `combineSnapshots` (margin gabungan = Σ baki ÷ Σ pelanggan bayar; delivery
+  & kos tetap dijumlah ikut item — isi pada satu item sahaja). "Buat sebut harga (semua item)" → `quotationHandoffFrom`:
+  satu baris setiap item + satu caj penghantaran (jumlah). "Buat sebut harga (item ini)" kekal untuk pilihan berasingan
+  (pelanggan pilih satu daripada beberapa jenis → sebut harga berasingan, bukan 3 baris dijumlah).
+- **Simpanan** (jadual `gift_calc_saves`, migration 186; route `/api/admin/kurma/kalkulator/saves` + `[id]`, semua admin):
+  `label, items (snapshot kos/harga/margin MASA SIMPAN), sheet_fetched_at, quotation_id, history[], created/updated_by_name`.
+  PATCH dengan `items` berbeza → versi lama masuk `history` (maks 20); PATCH `quotation_id` sahaja = pautan dari editor
+  sebut harga (fire-and-forget selepas POST cipta; `calc_save_id` dalam muatan sessionStorage). Buka simpanan: `?save=<id>`
+  (page `key={save.id}` → komponen dimuat semula; item pertama dimuat ke kalkulator). Nilai dikira semula ikut Sheet semasa;
+  baris yang berubah tunjuk "masa simpan: kos · harga · margin"; banner jika `sheet_fetched_at` ≠ cache semasa. Senarai
+  "Simpanan" 50 terkini semua team (cari ikut nama/pelanggan/no. sebut harga). Padam = dua klik (tanpa dialog pelayar).
+- Senarai yang BELUM disimpan dicermin ke `sessionStorage['gift-calc-basket']` (pulih bila kembali dari editor; dibaca sekali
+  ke ref kerana StrictMode dev jalankan effect dua kali; tidak dipulihkan bila simpanan dibuka).
+- Toleran tanpa migration: `listCalcSaves` → null → UI tunjuk "jalankan migration 186"; senarai item & sebut harga berbilang
+  item tetap berfungsi. Ujian enjin 18–20 (`scripts/test-gift-calc.mjs`, 20 lulus).
+- Fail: `gift-calc-core.ts` (+snapshotOf/combineSnapshots/evalCalcQuery/sanitizeSaveItems/quotationHandoffFrom/listSummaryText),
+  `lib/gift-calc-saves-server.ts` (BAHARU), route `saves/route.ts` + `saves/[id]/route.ts` (BAHARU), `supabase/186_gift_calc_saves.sql`
+  (BAHARU), `kalkulator/{page,kalkulator-client}.tsx`, `quotation-editor.tsx` (+3 baris pautan balik). Tidak disentuh: API sebut harga.
+- **Susunan mesra (14 Dis petang, pemilik "buat")**: kad Simpanan dipindah ke ATAS (carian + 5 terkini, "Tunjuk semua");
+  medan harian sahaja kelihatan (diskaun, delivery, harga manual, sticker; margin sasaran hanya mod bebas) — komisyen ejen /
+  team sale / fi / margin sasaran / caj sticker / kos kurma RM/kg dilipat ke `<details>` "Lanjutan" dengan ringkasan nilai pada
+  tajuk (terbuka automatik bila pautan/simpanan ada nilai bukan lalai); satu butang utama sahaja: senarai kosong → "Buat sebut
+  harga", ada item → "Tambah/Kemaskini item" + pautan kecil "Sebut harga item ini sahaja"; "Cara kira" tertutup lalai.
+- **Margin sasaran lalai 30% + had merah syarikat 20% (pemilik 14 Dis petang)**: `DEFAULT_MARGIN_PCT = 30` (harga buka; kiraan bebas
+  contoh Hasbi 20.75 → 30.60 @2% team sale), `MIN_MARGIN_FLOOR_PCT = 20` tetap: `pesanan.bawahHad`, `harga.minimumHad` (harga
+  paling rendah dibenarkan, langkah "minimum_had"), amaran "BAWAH HAD MINIMUM SYARIKAT 20% — jangan hantar". Lencana 3 keadaan:
+  hijau ≥ sasaran, amber bawah sasaran tetapi ≥ had, merah bawah had (juga warna margin senarai item & jumlah). Pautan/simpanan
+  lama tanpa `m` kini dibaca 30%. Ujian 1–20 dipaku pada 20% melalui `inp()`; ujian 21 semak lalai & had (21 lulus).

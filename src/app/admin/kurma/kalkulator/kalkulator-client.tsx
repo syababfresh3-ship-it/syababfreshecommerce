@@ -3,21 +3,28 @@
 // Kalkulator Custom Gift — UI untuk enjin lib/gift-calc-core.ts (versi web tab Sheet "Kalkulator Harga Giftbox").
 // Dua mod: "Ikut Sheet" (kurma × berat × tier dari cache Sheet) dan "Kiraan bebas" (senarai kos seunit sendiri untuk
 // pakej pelik-pelik: kotak lain, kacang, dried fruit, bekas…; harga cadangan = minimum untuk margin sasaran, bundar naik RM0.10).
-// Kiri = input (seperti sel kuning Sheet), kanan = hasil kiraan; bawah = pecahan kos, panel "Cara kira" & panduan.
-// State dalam URL (replaceState) supaya pautan boleh dikongsi; "Buat sebut harga" → sessionStorage → editor pra-isi item.
-import { useEffect, useMemo, useState } from 'react'
+// Kiri = input (seperti sel kuning Sheet), kanan = hasil kiraan; bawah = senarai item & simpanan, pecahan kos, "Cara kira", panduan.
+// Senarai item (14 Dis 2026): kumpul beberapa konfigurasi (3 jenis berbeza → 3 baris) untuk satu sebut harga; margin gabungan.
+// Simpanan: senarai item disimpan ke DB (gift_calc_saves, migration 186) bersama snapshot kos/harga/margin MASA SIMPAN —
+// rujukan untung walaupun Sheet berubah kemudian; kemaskini esok (versi lama → sejarah); editor sebut harga pautkan balik.
+// State kiraan semasa dalam URL (replaceState) supaya pautan boleh dikongsi; "Buat sebut harga" → sessionStorage → editor pra-isi.
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { AlertTriangle, CheckCircle2, ClipboardCopy, ExternalLink, FileText, Info, Link2, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ClipboardCopy, ExternalLink, FileText, FolderOpen, History, Info, Link2, ListPlus, Loader2, Pencil, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react'
 import { GIFT_COST_SHEET_EDIT_URL, sheetItemName, type GiftSheetRow } from '@/lib/gift-cost-sheet'
 import { QUOTATION_HANDOFF_KEY } from '@/lib/quotation'
 import {
-  computeGiftCalc, decodeCalcQuery, encodeCalcQuery, fmtRm, pickCustomTier, r2, summaryText, tiersFor, weightGrams,
-  STICKER_DEFAULTS, type CalcMode, type CalcSource, type GiftCalcInputs, type KosBaharuKey, type StickerConfig,
+  combineSnapshots, computeGiftCalc, decodeCalcQuery, defaultInputs, encodeCalcQuery, evalCalcQuery, fmtRm, listSummaryText, parseQueryString, pickCustomTier,
+  quotationHandoffFrom, r2, snapshotOf, summaryText, tiersFor, weightGrams, MAX_SAVE_ITEMS, MIN_MARGIN_FLOOR_PCT, STICKER_DEFAULTS,
+  type CalcMode, type CalcSave, type CalcSaveItem, type CalcSource, type GiftCalcInputs, type KosBaharuKey, type StickerConfig,
 } from '@/lib/gift-calc-core'
 
 export interface KalkulatorSheet { rows: GiftSheetRow[]; fetched_at: string | null; version: string; sticker: StickerConfig | null }
+export interface KalkulatorSaves { available: boolean; recent: CalcSave[]; current: CalcSave | null; missing: boolean }
 
+const SAVES_API = '/api/admin/kurma/kalkulator/saves'
+const BASKET_KEY = 'gift-calc-basket'   // senarai item yang BELUM disimpan — pulih bila kembali dari editor sebut harga
 const inp = 'border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm bg-white w-full focus:outline-none focus:ring-2 focus:ring-gray-900'
 const lbl = 'block text-[11px] font-bold text-gray-500 mb-1'
 const card = 'rounded-2xl border border-gray-200 bg-white p-4'
@@ -26,6 +33,11 @@ const btnGhost = 'inline-flex items-center gap-1.5 px-3 py-2 border border-gray-
 const btnTiny = 'inline-flex items-center gap-1 px-2 py-1 border border-gray-200 text-gray-700 text-xs font-semibold rounded-lg hover:bg-gray-50 disabled:opacity-50'
 const fmtDT = (v: string | null | undefined) => v ? new Date(v).toLocaleString('en-MY', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
 const fmtN = (n: number) => n.toLocaleString('en-MY')
+const tsEq = (a: string | null | undefined, b: string | null | undefined) => (a ? Date.parse(a) : 0) === (b ? Date.parse(b) : 0)
+const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10))
+function readSessionBasket(): CalcSaveItem[] {
+  try { const j = JSON.parse(sessionStorage.getItem(BASKET_KEY) ?? 'null'); return j && !j.saveId && Array.isArray(j.items) ? j.items : [] } catch { return [] }
+}
 
 // Borang simpan teks (boleh kosong) → ditukar ke GiftCalcInputs untuk enjin
 const KB_KEYS: KosBaharuKey[] = ['kotak', 'ziplock', 'upah', 'lain', 'pelarasan', 'isi_tambahan', 'rizab', 'sticker']
@@ -53,14 +65,32 @@ function inputsFrom(f: Form): GiftCalcInputs {
     kosBaharu, kosTetap: { design: numOr(f.kt.design, 0), penghantaran: numOr(f.kt.penghantaran, 0), operasi: numOr(f.kt.operasi, 0) },
   }
 }
+const linesFrom = (ls: { label: string; amount: number }[] | undefined): LineForm[] => ls?.length ? ls.map(l => ({ label: l.label, amount: s(l.amount) })) : DEFAULT_LINES
 
-export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorSheet; initialQuery: Record<string, string | string[] | undefined> }) {
+export function KalkulatorClient({ sheet, initialQuery, saves }: { sheet: KalkulatorSheet; initialQuery: Record<string, string | string[] | undefined>; saves: KalkulatorSaves }) {
   const router = useRouter()
-  const [sel, setSel] = useState(() => { const d = decodeCalcQuery(initialQuery).sel; return { kurma: d.kurma ?? '', weight: d.weight ?? '', ref: d.ref ?? '', mode: (d.mode ?? 'sheet') as CalcMode } })
-  const [lines, setLines] = useState<LineForm[]>(() => { const d = decodeCalcQuery(initialQuery).sel; return d.lines?.length ? d.lines.map(l => ({ label: l.label, amount: s(l.amount) })) : DEFAULT_LINES })
-  const [form, setForm] = useState<Form>(() => formFrom(decodeCalcQuery(initialQuery).inputs))
+  const current = saves.current
+  // Buka simpanan tanpa parameter kiraan → item pertama simpanan dimuat ke kalkulator (dan dianggap sedang diedit)
+  const hasCalcKeys = Object.keys(initialQuery).some(k => k !== 'save')
+  const startFromSave = !hasCalcKeys && !!current?.items[0]
+  const start = decodeCalcQuery(startFromSave ? parseQueryString(current!.items[0].query) : initialQuery)
+  const [sel, setSel] = useState(() => ({ kurma: start.sel.kurma ?? '', weight: start.sel.weight ?? '', ref: start.sel.ref ?? '', mode: (start.sel.mode ?? 'sheet') as CalcMode }))
+  const [lines, setLines] = useState<LineForm[]>(() => linesFrom(start.sel.lines))
+  const [form, setForm] = useState<Form>(() => formFrom(start.inputs))
   const [helper, setHelper] = useState({ kurma: '', gram: '100' })   // pembantu baris kurma (kiraan bebas)
   const [busy, setBusy] = useState(false)
+  // Senarai item & simpanan
+  const [basket, setBasket] = useState<CalcSaveItem[]>(() => current?.items ?? [])
+  const [editingId, setEditingId] = useState<string | null>(() => (startFromSave ? current!.items[0].id : null))
+  const [save, setSave] = useState<CalcSave | null>(current)
+  const [label, setLabel] = useState(current?.label ?? '')
+  const [recent, setRecent] = useState<CalcSave[]>(saves.recent)
+  const [savesQ, setSavesQ] = useState('')
+  const [saveBusy, setSaveBusy] = useState<string | null>(null)
+  const [confirmDel, setConfirmDel] = useState(false)
+  const [showAllSaves, setShowAllSaves] = useState(false)
+  // "Lanjutan" dibuka pada muat pertama hanya jika ada nilai bukan lalai (pautan/simpanan dengan komisyen ejen, fi, dsb.)
+  const [advancedOpen] = useState(() => { const d = defaultInputs(); const i = start.inputs; return i.komisyenPct !== d.komisyenPct || i.komisyenSalePct !== d.komisyenSalePct || i.fiPct !== d.fiPct || i.kurmaRmPerKg != null || (i.marginSasaranPct !== d.marginSasaranPct && start.sel.mode !== 'bebas') || (i.sticker && i.stickerSell !== d.stickerSell) })
   const upd = (patch: Partial<Form>) => setForm(f => ({ ...f, ...patch }))
   const bebas = sel.mode === 'bebas'
 
@@ -89,12 +119,48 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
   }, [sheet.rows])
   const helperKurma = rmPerKg.has(helper.kurma) ? helper.kurma : (kurmas.find(k => rmPerKg.has(k)) ?? '')
 
+  // Senarai item dinilai SEMULA dengan Sheet semasa (query tersimpan); banding dengan snapshot masa simpan
+  const live = useMemo(() => basket.map(it => {
+    const ev = evalCalcQuery(it.query, sheet.rows, stickerCfg)
+    const snap = ev.result ? snapshotOf(ev.sel, ev.inputs, ev.result) : null
+    const saved = save?.items.find(x => x.id === it.id)?.snapshot ?? null
+    const changed = !!(saved && snap && (saved.kosSeunit !== snap.kosSeunit || saved.selepasDiskaun !== snap.selepasDiskaun || saved.marginPct !== snap.marginPct))
+    return { it, ev, snap, saved, changed }
+  }), [basket, sheet.rows, stickerCfg, save])
+  const liveItems = useMemo<CalcSaveItem[]>(() => live.filter(x => x.snap).map(x => ({ ...x.it, snapshot: x.snap! })), [live])
+  const combined = useMemo(() => combineSnapshots(liveItems.map(i => i.snapshot)), [liveItems])
+  const sheetChanged = !!save && !tsEq(save.sheet_fetched_at, sheet.fetched_at)
+  const editingIdx = editingId ? basket.findIndex(x => x.id === editingId) : -1
+
   // State → URL (kongsi pautan). replaceState diselaraskan Next 16 dengan router; tiada navigasi.
   useEffect(() => {
     const qs = encodeCalcQuery({ kurma: effKurma, weight: effWeight, ref: sel.ref, mode: sel.mode, lines: bebas ? manualLines : [] }, inputs)
-    window.history.replaceState(null, '', `${window.location.pathname}?${qs}`)
-  }, [effKurma, effWeight, sel.ref, sel.mode, bebas, manualLines, inputs])
+    window.history.replaceState(null, '', `${window.location.pathname}?${qs}${save ? `&save=${save.id}` : ''}`)
+  }, [effKurma, effWeight, sel.ref, sel.mode, bebas, manualLines, inputs, save])
+  // Senarai item belum disimpan ↔ sessionStorage (pulih bila kembali dari editor sebut harga). Baca SEBELUM effect cermin
+  // di bawah menulis senarai kosong; setState dalam callback microtask, bukan badan effect (react-hooks/set-state-in-effect).
+  // Tiada pulihan bila simpanan dibuka.
+  // Dibaca SEKALI ke ref: StrictMode (dev) jalankan effect dua kali dan effect cermin menulis senarai kosong di antaranya.
+  const sessionBasketRef = useRef<CalcSaveItem[] | null>(null)
+  useEffect(() => {
+    if (current) return
+    if (sessionBasketRef.current === null) sessionBasketRef.current = readSessionBasket()
+    const items = sessionBasketRef.current
+    if (!items.length) return
+    let on = true
+    queueMicrotask(() => { if (on) { setBasket(items); toast.message(`${items.length} item senarai dipulihkan dari sesi`) } })
+    return () => { on = false }
+  }, [current])
+  useEffect(() => {
+    try { sessionStorage.setItem(BASKET_KEY, JSON.stringify({ saveId: save?.id ?? null, items: basket })) } catch { /* storan disekat */ }
+  }, [basket, save?.id])
 
+  async function api(path: string, init?: RequestInit) {
+    const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...init })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error ?? 'Gagal')
+    return j
+  }
   async function pull() {
     setBusy(true)
     try {
@@ -117,21 +183,62 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
     setLines(ls => [...ls.filter(l => l.label.trim() || l.amount.trim()), { label: `${helperKurma} ${g}g`, amount: r2(perKg * g / 1000).toFixed(2) }])
   }
   const pakejName = sel.ref ? `Custom Gift Box — ${sel.ref}` : 'Custom Gift Box (pakej khas)'
-  function toQuotation() {
-    if (!result) return
+  const currentSel = () => ({ kurma: effKurma, weight: effWeight, ref: sel.ref, mode: sel.mode, lines: bebas ? manualLines : [] })
+  /** Kiraan semasa sebagai item senarai (tajuk + keterangan sebut harga + query + snapshot). */
+  function currentItem(id?: string): CalcSaveItem | null {
+    if (!result) return null
     const qty = inputs.qty
-    const name = bebas ? pakejName : sheetItemName(picked.row!) + (inputs.sticker ? ' + sticker logo' : '')
+    const title = bebas ? pakejName : sheetItemName(picked.row!) + (inputs.sticker ? ' + sticker logo' : '')
     const parts = bebas
       ? [result.kos.lines.filter(l => l.diguna > 0).map(l => l.label).join(', '), `${fmtN(qty)} kotak`, inputs.diskaunPct ? `diskaun ${inputs.diskaunPct}% termasuk` : '']
       : [`${picked.row!.kurma} ${picked.row!.weight}`, `${fmtN(qty)} kotak`, `tier ${fmtN(picked.row!.qty)}`, inputs.diskaunPct ? `diskaun ${inputs.diskaunPct}% termasuk` : '', sel.ref]
-    const payload = {
-      items: [{ name, description: parts.filter(Boolean).join(' · '), qty, unit: 'box', rate: result.harga.selepasDiskaun }],
-      charges: result.pesanan.delivery > 0 ? [{ label: 'Caj penghantaran', amount: result.pesanan.delivery }] : [],
-    }
+    return { id: id ?? newId(), title, description: parts.filter(Boolean).join(' · '), query: encodeCalcQuery(currentSel(), inputs), snapshot: snapshotOf(currentSel(), inputs, result) }
+  }
+  function addItem(asNew: boolean) {
+    const existing = !asNew && editingIdx >= 0 ? editingId : null
+    const it = currentItem(existing ?? undefined)
+    if (!it) { toast.error('Tiada kiraan untuk ditambah'); return }
+    if (!existing && basket.length >= MAX_SAVE_ITEMS) { toast.error(`Maksimum ${MAX_SAVE_ITEMS} item satu senarai`); return }
+    setBasket(b => existing ? b.map(x => x.id === existing ? it : x) : [...b, it])
+    setEditingId(it.id)
+    toast.success(existing ? `Item #${editingIdx + 1} dikemaskini` : `Ditambah ke senarai — item #${basket.length + 1}`)
+  }
+  function openItem(it: CalcSaveItem) {
+    const d = decodeCalcQuery(parseQueryString(it.query))
+    setSel({ kurma: d.sel.kurma ?? '', weight: d.sel.weight ?? '', ref: d.sel.ref ?? '', mode: (d.sel.mode ?? 'sheet') as CalcMode })
+    setLines(linesFrom(d.sel.lines)); setForm(formFrom(d.inputs)); setEditingId(it.id)
+  }
+  function removeItem(id: string) { setBasket(b => b.filter(x => x.id !== id)); if (editingId === id) setEditingId(null) }
+  function toQuotation(items: CalcSaveItem[]) {
+    if (!items.length) { toast.error('Tiada item untuk sebut harga'); return }
+    const payload = quotationHandoffFrom(items, save?.id)
     try { sessionStorage.setItem(QUOTATION_HANDOFF_KEY, JSON.stringify(payload)) } catch { toast.error('Pelayar sekat storan sesi — buat sebut harga secara manual'); return }
     router.push('/admin/quotations/new')
   }
+  async function doSave(asNew: boolean) {
+    let items = liveItems
+    if (!items.length) { const it = currentItem(); if (!it) { toast.error('Tiada kiraan untuk disimpan'); return } items = [it] }
+    if (live.length !== liveItems.length) toast.warning(`${live.length - liveItems.length} item bermasalah (tiada dalam Sheet) tidak disimpan`)
+    const lab = (label || sel.ref || items[0].title).trim().slice(0, 120)
+    const update = !!save && !asNew
+    setSaveBusy(update ? 'update' : 'new')
+    try {
+      const j = await api(update ? `${SAVES_API}/${save!.id}` : SAVES_API, { method: update ? 'PATCH' : 'POST', body: JSON.stringify({ label: lab, items, sheet_fetched_at: sheet.fetched_at }) })
+      const sv = j.save as CalcSave
+      setSave(sv); setLabel(sv.label); setBasket(items); if (!liveItems.length) setEditingId(items[0].id)
+      setRecent(rs => [sv, ...rs.filter(x => x.id !== sv.id)])
+      toast.success(update ? 'Simpanan dikemaskini — versi lama dalam sejarah' : `Disimpan: ${sv.label}`)
+    } catch (e) { toast.error((e as Error).message) } finally { setSaveBusy(null) }
+  }
+  async function doDelete() {
+    if (!save) return
+    setSaveBusy('delete')
+    try { await api(`${SAVES_API}/${save.id}`, { method: 'DELETE' }); toast.success('Simpanan dipadam'); router.push('/admin/kurma/kalkulator') }
+    catch (e) { toast.error((e as Error).message) } finally { setSaveBusy(null); setConfirmDel(false) }
+  }
   const summaryArgs = (internal: boolean) => ({ kurma: bebas ? (sel.ref || 'Pakej custom') : picked.row!.kurma, weight: bebas ? '' : picked.row!.weight, ref: sel.ref, inputs, result: result!, link: internal ? window.location.href : undefined, internal })
+  const q = savesQ.trim().toLowerCase()
+  const filteredSaves = q ? recent.filter(sv => [sv.label, sv.created_by_name, sv.updated_by_name, sv.quotation?.quote_number, ...sv.items.map(i => i.title)].some(v => (v ?? '').toLowerCase().includes(q))) : recent
 
   const header = (
     <div className={card}>
@@ -167,6 +274,8 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
   const r = result
   const row = bebas ? null : picked.row
   const marginOk = r?.pesanan.marginCukup ?? false
+  const bawahHad = r?.pesanan.bawahHad ?? false   // bawah had merah syarikat 20% — merah; bawah sasaran sahaja — amber
+  const marginTone = (pct: number, target: number) => pct + 1e-9 >= target ? 'text-green-700' : pct < MIN_MARGIN_FLOOR_PCT ? 'text-red-700' : 'text-amber-700'
   const num = (key: keyof Omit<Form, 'kb' | 'kt' | 'sticker'>, label: string, extra?: { step?: string; max?: string; hint?: string; placeholder?: string }) => (
     <div>
       <label className={lbl}>{label}</label>
@@ -179,10 +288,50 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
       <span className="block text-sm font-bold">{label}</span><span className={`block text-[11px] ${sel.mode === m ? 'text-gray-300' : 'text-gray-500'}`}>{hint}</span>
     </button>
   )
+  const amber = 'mt-2 flex items-start gap-1.5 text-xs text-amber-700'
 
   return (
     <div className="space-y-4">
       {header}
+
+      {/* ── Simpanan: pintu masuk sambung kerja semalam — di atas supaya tak perlu scroll ── */}
+      <div className={card}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-bold text-gray-900">Simpanan <span className="text-xs font-normal text-gray-500">— {saves.available ? `${recent.length} terkini semua team · klik untuk sambung` : 'belum aktif'}</span></p>
+          <div className="relative">
+            <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-gray-400" />
+            <input value={savesQ} onChange={e => setSavesQ(e.target.value)} placeholder="Cari pelanggan / nama / no. sebut harga" className={`${inp} pl-7 w-64 py-1.5`} aria-label="Cari simpanan" />
+          </div>
+        </div>
+        {!saves.available ? (
+          <p className="text-xs text-gray-500 mt-2">Jalankan migration 186 (supabase/186_gift_calc_saves.sql) di Supabase SQL Editor untuk aktifkan simpanan.</p>
+        ) : filteredSaves.length === 0 ? (
+          <p className="text-xs text-gray-500 mt-2">{q ? 'Tiada simpanan sepadan.' : 'Belum ada simpanan — kira di bawah, kemudian tekan Simpan.'}</p>
+        ) : (
+          <>
+            <ul className="divide-y divide-gray-100 mt-1">
+              {(showAllSaves || q ? filteredSaves : filteredSaves.slice(0, 5)).map(sv => {
+                const c = combineSnapshots(sv.items.map(x => x.snapshot))
+                const isCur = sv.id === save?.id
+                return (
+                  <li key={sv.id}>
+                    <button type="button" onClick={() => { if (!isCur) router.push(`/admin/kurma/kalkulator?save=${sv.id}`) }} className={`w-full text-left -mx-2 px-2 py-1.5 rounded-lg flex items-center justify-between gap-3 ${isCur ? 'bg-gray-50' : 'hover:bg-gray-50'}`} aria-current={isCur ? 'true' : undefined}>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-gray-900 truncate">{sv.label}{isCur && <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-gray-500">dibuka</span>}</span>
+                        <span className="block text-[11px] text-gray-500">{sv.items.length} item · {fmtN(c.qty)} kotak · jualan {fmtRm(c.pelangganBayar)} · kos {fmtRm(c.kos)} · margin {c.marginPct.toFixed(1)}% · {fmtDT(sv.updated_at)} · {sv.updated_by_name ?? sv.created_by_name ?? '—'}</span>
+                      </span>
+                      {sv.quotation_id && <span className="shrink-0 rounded-full border border-gray-200 px-2 py-0.5 text-[10px] font-mono font-semibold text-gray-600">{sv.quotation?.quote_number ?? 'draf'}</span>}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+            {!q && filteredSaves.length > 5 && (
+              <button type="button" onClick={() => setShowAllSaves(v => !v)} className="mt-1 text-xs font-semibold text-gray-600 hover:text-gray-900 underline underline-offset-2">{showAllSaves ? 'Tunjuk 5 sahaja' : `Tunjuk semua (${filteredSaves.length})`}</button>
+            )}
+          </>
+        )}
+      </div>
 
       <div className="flex gap-2">
         {modeBtn('sheet', 'Ikut Sheet', 'Kurma × berat × tier kuantiti — harga katalog & kos master')}
@@ -193,7 +342,7 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
         {/* ── Kiri: input (sel kuning Sheet) ── */}
         <div className="space-y-4">
           <div className={card}>
-            <p className="text-sm font-bold text-gray-900 mb-3">1 · Butiran pesanan</p>
+            <p className="text-sm font-bold text-gray-900 mb-3">1 · Butiran pesanan{editingIdx >= 0 && <span className="ml-2 text-xs font-normal text-gray-500">— item #{editingIdx + 1} dalam senarai</span>}</p>
             <div className="grid grid-cols-2 gap-2">
               <div className="col-span-2"><label className={lbl}>{bebas ? 'Nama pakej / pelanggan' : 'Pelanggan / rujukan'}</label><input value={sel.ref} onChange={e => setSel(x => ({ ...x, ref: e.target.value }))} placeholder={bebas ? 'cth. Pakej Raya ABC — kotak + 2 kurma + kacang' : 'cth. Syarikat ABC — Ramadan 2027'} className={inp} /></div>
               {!bebas && <div><label className={lbl}>Kurma</label><select value={effKurma} onChange={e => setSel(x => ({ ...x, kurma: e.target.value, weight: '' }))} className={inp}>{kurmas.map(k => <option key={k} value={k}>{k}</option>)}</select></div>}
@@ -232,24 +381,33 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
               </div>
             )}
 
+            {/* Medan harian sahaja di sini; komisyen/fi/margin/kos kurma dilipat ke "Lanjutan" (ringkasan nilai pada tajuknya) */}
             <div className="grid grid-cols-2 gap-2 mt-3">
               {num('d', 'Diskaun pelanggan (%)', { max: '100', hint: '0% = harga biasa' })}
-              {num('k', 'Komisyen ejen (%)', { max: '100', hint: 'Ejen luar · atas jualan produk selepas diskaun' })}
-              {num('ks', 'Komisyen team sale (%)', { max: '100', hint: 'Lalai 2% · atas jualan produk selepas diskaun' })}
-              {num('f', 'Fi jualan produk (%)', { max: '100', hint: 'Platform / fi lain atas jualan bersih' })}
-              {num('m', 'Margin minimum sasaran (%)', { max: '100', step: '1', hint: bebas ? 'Harga cadangan diterbit dari sasaran ini' : undefined })}
               {num('dl', 'Caj delivery pelanggan (RM)', { hint: 'Masuk jumlah bayar; tiada komisyen' })}
+              {num('hm', 'Harga manual / kotak (RM)', { hint: 'Kosong = guna cadangan · isi untuk uji harga sendiri', placeholder: r ? r.harga.cadangan.toFixed(2) : undefined })}
               <div>
                 <label className={lbl}>Tambah sticker logo?</label>
                 <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm">
                   {[false, true].map(v => <button key={String(v)} type="button" onClick={() => upd({ sticker: v })} className={`flex-1 py-1.5 font-semibold ${form.sticker === v ? 'bg-gray-900 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>{v ? 'Ya' : 'Tidak'}</button>)}
                 </div>
-                <p className="text-[10px] text-gray-400 mt-0.5">Minimum {stickerCfg.min_pcs} keping{bebas ? ' · kos sahaja, harga ikut margin' : ''}</p>
+                <p className="text-[10px] text-gray-400 mt-0.5">Minimum {stickerCfg.min_pcs} keping{bebas ? ' · kos sahaja, harga ikut margin' : ` · jual ${fmtRm(inputs.stickerSell)}/unit`}</p>
               </div>
-              {form.sticker && !bebas && num('ss', 'Caj jual sticker / unit (RM)', { placeholder: String(stickerCfg.sell) })}
-              {num('hm', 'Harga manual / kotak (RM)', { hint: 'Kosong = guna cadangan', placeholder: r ? r.harga.cadangan.toFixed(2) : undefined })}
-              {!bebas && num('kg', 'Kos kurma baharu (RM/kg)', { hint: `Kosong = kos master${row ? ` ${fmtRm(row.cost.kurma)}/kotak` : ''}` })}
+              {bebas && num('m', 'Margin minimum sasaran (%)', { max: '100', step: '1', hint: `Lalai 30% = harga buka · had merah syarikat ${MIN_MARGIN_FLOOR_PCT}% · harga cadangan diterbit dari sasaran ini` })}
             </div>
+            <details className="mt-3 rounded-xl border border-dashed border-gray-300" open={advancedOpen}>
+              <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-gray-600 hover:text-gray-900">
+                Lanjutan <span className="font-normal text-gray-400">— komisyen ejen {inputs.komisyenPct}% · team sale {inputs.komisyenSalePct}% · fi {inputs.fiPct}%{bebas ? '' : ` · margin sasaran ${inputs.marginSasaranPct}%`}{inputs.kurmaRmPerKg != null ? ` · kurma RM${inputs.kurmaRmPerKg}/kg` : ''}</span>
+              </summary>
+              <div className="px-3 pb-3 grid grid-cols-2 gap-2">
+                {num('k', 'Komisyen ejen (%)', { max: '100', hint: 'Ejen luar · atas jualan produk selepas diskaun' })}
+                {num('ks', 'Komisyen team sale (%)', { max: '100', hint: 'Lalai 2% · atas jualan produk selepas diskaun' })}
+                {num('f', 'Fi jualan produk (%)', { max: '100', hint: 'Platform / fi lain atas jualan bersih' })}
+                {!bebas && num('m', 'Margin minimum sasaran (%)', { max: '100', step: '1', hint: `Lalai 30% = harga buka · had merah syarikat ${MIN_MARGIN_FLOOR_PCT}%` })}
+                {form.sticker && !bebas && num('ss', 'Caj jual sticker / unit (RM)', { placeholder: String(stickerCfg.sell), hint: `Lalai ${fmtRm(stickerCfg.sell)}` })}
+                {!bebas && num('kg', 'Kos kurma baharu (RM/kg)', { hint: `Kosong = kos master${row ? ` ${fmtRm(row.cost.kurma)}/kotak` : ''}` })}
+              </div>
+            </details>
           </div>
 
           {!bebas && (
@@ -292,8 +450,8 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
                 <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">2 · Harga cadangan / kotak</p>
                 <div className="flex flex-wrap items-end justify-between gap-3 mt-1">
                   <p className="font-mono text-3xl font-black text-gray-900 tabular-nums">{fmtRm(r.harga.cadangan)}</p>
-                  <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${marginOk ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
-                    {marginOk ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}{marginOk ? 'MARGIN MENCUKUPI' : 'MARGIN TIDAK CUKUP'}
+                  <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${marginOk ? 'bg-green-50 text-green-700 border-green-200' : bawahHad ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                    {marginOk ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}{marginOk ? 'MARGIN MENCUKUPI' : bawahHad ? `BAWAH HAD MINIMUM ${MIN_MARGIN_FLOOR_PCT}%` : `BAWAH SASARAN ${inputs.marginSasaranPct}%`}
                   </span>
                 </div>
                 <p className="text-xs text-gray-500 mt-1">
@@ -309,7 +467,8 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
                       ? ['Kos seunit (senarai anda)', fmtRm(r.kos.seunit), inputs.sticker ? 'termasuk sticker + tampal' : '']
                       : ['Harga katalog + sticker', fmtRm(r.harga.katalogSticker ?? 0), inputs.sticker ? '' : `katalog sahaja ${fmtRm(r.harga.katalog ?? 0)}`],
                     ['Cadangan jual / kotak', fmtRm(r.harga.cadangan), bebas ? `minimum ${r.harga.minimumMargin != null ? fmtRm(r.harga.minimumMargin) : '—'} → bundar naik RM0.10` : ''],
-                    [`Minimum untuk margin ${inputs.marginSasaranPct}%`, r.harga.minimumMargin == null ? '—' : fmtRm(r.harga.minimumMargin), ''],
+                    [`Minimum untuk margin ${inputs.marginSasaranPct}%`, r.harga.minimumMargin == null ? '—' : fmtRm(r.harga.minimumMargin), 'sasaran = harga buka; boleh turun bila pelanggan minta'],
+                    [`Had merah syarikat ${MIN_MARGIN_FLOOR_PCT}%`, r.harga.minimumHad == null ? '—' : fmtRm(r.harga.minimumHad), 'harga paling rendah dibenarkan — jangan bawah ini'],
                     ['Tier kuantiti digunakan', r.tier.label, r.notes[0] ?? ''],
                     ['Jualan produk selepas diskaun', fmtRm(r.pesanan.jualan), `${fmtRm(r.harga.selepasDiskaun)} × ${fmtN(inputs.qty)}`],
                     [`Komisyen ejen ${inputs.komisyenPct}%`, fmtRm(r.pesanan.komisyen), ''],
@@ -328,7 +487,7 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
                   </div>
                   <div className="flex items-baseline justify-between gap-3 py-1.5">
                     <dt className="text-gray-600">Margin selepas semua input</dt>
-                    <dd className={`font-mono font-bold tabular-nums ${marginOk ? 'text-green-700' : 'text-red-700'}`}>{r.pesanan.marginPct.toFixed(1)}%<span className="text-[11px] font-normal text-gray-400"> / sasaran {inputs.marginSasaranPct}%</span></dd>
+                    <dd className={`font-mono font-bold tabular-nums ${marginTone(r.pesanan.marginPct, inputs.marginSasaranPct)}`}>{r.pesanan.marginPct.toFixed(1)}%<span className="text-[11px] font-normal text-gray-400"> / sasaran {inputs.marginSasaranPct}% · had {MIN_MARGIN_FLOOR_PCT}%</span></dd>
                   </div>
                   <div className="flex items-baseline justify-between gap-3 py-1.5">
                     <dt className="text-gray-600">Jumlah pelanggan bayar{r.pesanan.delivery ? <span className="block text-[11px] text-gray-400">termasuk delivery {fmtRm(r.pesanan.delivery)}</span> : null}</dt>
@@ -342,13 +501,145 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
                 )}
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={toQuotation} className={btnPrimary}><FileText className="h-4 w-4" />Buat sebut harga</button>
+              {/* Satu butang utama sahaja: senarai kosong → Buat sebut harga (satu jenis); senarai ada item → Tambah/Kemaskini item */}
+              <div className="flex flex-wrap items-center gap-2">
+                {basket.length === 0 ? (
+                  <>
+                    <button type="button" onClick={() => { const it = currentItem(); if (it) toQuotation([it]) }} className={btnPrimary}><FileText className="h-4 w-4" />Buat sebut harga</button>
+                    <button type="button" onClick={() => addItem(false)} className={btnGhost} title="Kumpul beberapa jenis untuk satu sebut harga"><ListPlus className="h-4 w-4" />Tambah ke senarai</button>
+                  </>
+                ) : editingIdx >= 0 ? (
+                  <>
+                    <button type="button" onClick={() => addItem(false)} className={btnPrimary}><Pencil className="h-4 w-4" />Kemaskini item #{editingIdx + 1}</button>
+                    <button type="button" onClick={() => addItem(true)} className={btnGhost}><ListPlus className="h-4 w-4" />Tambah sebagai item baharu</button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => addItem(false)} className={btnPrimary}><ListPlus className="h-4 w-4" />Tambah ke senarai</button>
+                )}
                 <button type="button" onClick={() => copy(summaryText(summaryArgs(false)), 'Ringkasan pelanggan disalin')} className={btnGhost}><ClipboardCopy className="h-4 w-4" />Salin untuk pelanggan</button>
                 <button type="button" onClick={() => copy(summaryText(summaryArgs(true)), 'Ringkasan dalaman (dengan kos) disalin')} className={btnGhost}><ClipboardCopy className="h-4 w-4" />Salin ringkasan dalaman</button>
                 <button type="button" onClick={() => copy(window.location.href, 'Pautan kiraan disalin')} className={btnGhost}><Link2 className="h-4 w-4" />Salin pautan</button>
+                {basket.length > 0 && <button type="button" onClick={() => { const it = currentItem(); if (it) toQuotation([it]) }} className="px-1 text-xs font-semibold text-gray-500 underline underline-offset-2 hover:text-gray-900">Sebut harga item ini sahaja</button>}
               </div>
             </>
+          )}
+        </div>
+      </div>
+
+      {/* ── 3 · Senarai item & simpanan ── */}
+      <div className={card}>
+        <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+          <p className="text-sm font-bold text-gray-900">3 · Senarai item <span className="text-xs font-normal text-gray-500">— {basket.length ? `${basket.length} item · satu sebut harga, satu pesanan` : 'kumpul beberapa jenis (cth. 3 kurma berbeza) untuk satu sebut harga'}</span></p>
+          {save && (
+            <p className="text-xs text-gray-600">
+              Disimpan {fmtDT(save.updated_at)} oleh <b>{save.updated_by_name ?? save.created_by_name ?? '—'}</b>
+              {save.quotation_id ? <> · sebut harga <a href={`/admin/quotations/${save.quotation_id}`} className="font-mono font-semibold text-gray-900 underline">{save.quotation?.quote_number ?? 'draf'}</a></> : ' · belum ada sebut harga'}
+            </p>
+          )}
+        </div>
+        {saves.missing && <p className={`${amber} mt-0 mb-2`}><AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />Simpanan dalam pautan tidak dijumpai (mungkin dipadam) — senarai kosong dimulakan.</p>}
+
+        {basket.length === 0 ? (
+          <p className="text-xs text-gray-500">Kira satu jenis di atas, tekan <b>Tambah ke senarai</b>, ulang untuk jenis seterusnya. Kemudian <b>Buat sebut harga (semua item)</b> — setiap item jadi satu baris — atau <b>Simpan</b> untuk rujuk kos &amp; untung kemudian. Kalau pelanggan hanya mahu PILIH satu daripada beberapa jenis, buat sebut harga berasingan untuk setiap item (&quot;item ini&quot;).</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-[11px] uppercase tracking-wide text-gray-500 border-b border-gray-100"><th className="text-left py-1.5 pr-2 font-bold">#</th><th className="text-left py-1.5 pr-2 font-bold">Item</th><th className="text-right py-1.5 font-bold">Kotak</th><th className="text-right py-1.5 font-bold">Harga</th><th className="text-right py-1.5 font-bold">Kos/unit</th><th className="text-right py-1.5 font-bold">Margin</th><th className="py-1.5" /></tr></thead>
+              <tbody className="divide-y divide-gray-50 font-mono tabular-nums">
+                {live.map((x, i) => {
+                  const sn = x.snap
+                  return (
+                    <tr key={x.it.id} className={x.it.id === editingId ? 'bg-gray-50' : ''}>
+                      <td className="py-1.5 pr-2 text-gray-400 align-top">{i + 1}</td>
+                      <td className="py-1.5 pr-2 font-sans align-top min-w-[12rem]">
+                        <p className="font-semibold text-gray-900">{x.it.title}</p>
+                        {x.it.description && <p className="text-[11px] text-gray-500">{x.it.description}</p>}
+                        {!sn && x.ev.warning && <p className="text-[11px] text-red-700 inline-flex items-center gap-1"><AlertTriangle className="h-3 w-3" />{x.ev.warning}</p>}
+                        {x.changed && x.saved && sn && <p className="text-[11px] text-amber-700">masa simpan: kos {fmtRm(x.saved.kosSeunit)} · harga {fmtRm(x.saved.selepasDiskaun)} · margin {x.saved.marginPct.toFixed(1)}%</p>}
+                      </td>
+                      <td className="py-1.5 text-right align-top">{sn ? fmtN(sn.qty) : '—'}</td>
+                      <td className="py-1.5 text-right align-top font-semibold text-gray-900">{sn ? sn.selepasDiskaun.toFixed(2) : '—'}</td>
+                      <td className="py-1.5 text-right align-top text-gray-500">{sn ? sn.kosSeunit.toFixed(2) : '—'}</td>
+                      <td className={`py-1.5 text-right align-top font-semibold ${sn ? (sn.marginCukup ? 'text-green-700' : sn.marginPct < MIN_MARGIN_FLOOR_PCT ? 'text-red-700' : 'text-amber-700') : 'text-gray-400'}`}>{sn ? `${sn.marginPct.toFixed(1)}%` : '—'}</td>
+                      <td className="py-1.5 pl-2 align-top">
+                        <div className="flex justify-end gap-1">
+                          <button type="button" onClick={() => openItem(x.it)} className={btnTiny} title="Buka dalam kalkulator untuk ubah"><FolderOpen className="h-3.5 w-3.5" />Buka</button>
+                          <button type="button" onClick={() => removeItem(x.it.id)} className="h-7 w-7 grid place-items-center rounded-lg border border-gray-200 text-gray-500 hover:text-red-600 hover:border-red-200" aria-label="Buang item"><Trash2 className="h-3.5 w-3.5" /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-gray-200 font-mono tabular-nums">
+                  <td />
+                  <td className="py-2 font-sans font-bold text-gray-900">Jumlah pesanan<span className="block text-[11px] font-normal text-gray-500">jualan {fmtRm(combined.jualan)}{combined.delivery ? ` + delivery ${fmtRm(combined.delivery)}` : ''} · komisyen {fmtRm(r2(combined.komisyen + combined.komisyenSale))} · fi {fmtRm(combined.fi)}</span></td>
+                  <td className="py-2 text-right font-bold text-gray-900">{fmtN(combined.qty)}</td>
+                  <td className="py-2 text-right font-bold text-gray-900">{fmtRm(combined.pelangganBayar)}</td>
+                  <td className="py-2 text-right text-gray-500">{fmtRm(combined.kos)}</td>
+                  <td className={`py-2 text-right font-black ${marginTone(combined.marginPct, inputs.marginSasaranPct)}`}>{combined.marginPct.toFixed(1)}%</td>
+                  <td className="py-2 pl-2 text-right font-bold text-gray-900 whitespace-nowrap">untung {fmtRm(combined.baki)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+        {sheetChanged && <p className={amber}><AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />Sheet ditarik semula selepas simpanan ini ({fmtDT(save!.sheet_fetched_at)} → {fmtDT(sheet.fetched_at)}) — nilai di atas ikut kos semasa; baris yang berubah tunjuk nilai masa simpan. Tekan <b className="mx-1">Kemaskini</b> untuk simpan nilai semasa.</p>}
+        {basket.length > 0 && (
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button type="button" onClick={() => toQuotation(liveItems)} disabled={!liveItems.length} className={btnPrimary}><FileText className="h-4 w-4" />Buat sebut harga (semua item)</button>
+            <button type="button" onClick={() => copy(listSummaryText({ label: label || sel.ref, items: liveItems, link: window.location.href }), 'Ringkasan senarai (dalaman, dengan kos) disalin')} disabled={!liveItems.length} className={btnGhost}><ClipboardCopy className="h-4 w-4" />Salin ringkasan senarai</button>
+          </div>
+        )}
+
+        {/* Simpan / kemaskini */}
+        <div className="mt-4 pt-3 border-t border-gray-100">
+          <label className={lbl}>Nama simpanan (pelanggan / projek)</label>
+          <div className="flex flex-wrap gap-2">
+            <input value={label} onChange={e => setLabel(e.target.value)} placeholder={sel.ref || 'cth. Syarikat ABC — Ramadan 2027'} maxLength={120} className={`${inp} flex-1 min-w-[12rem]`} />
+            {save ? (
+              <>
+                <button type="button" onClick={() => doSave(false)} disabled={!!saveBusy || !saves.available} className={btnPrimary}>{saveBusy === 'update' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Kemaskini</button>
+                <button type="button" onClick={() => doSave(true)} disabled={!!saveBusy || !saves.available} className={btnGhost}>{saveBusy === 'new' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}Simpan sebagai baharu</button>
+              </>
+            ) : (
+              <button type="button" onClick={() => doSave(false)} disabled={!!saveBusy || !saves.available} className={btnPrimary}>{saveBusy === 'new' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Simpan{basket.length ? ' senarai' : ' kiraan ini'}</button>
+            )}
+          </div>
+          <p className="text-[11px] text-gray-400 mt-1">Simpanan merekod kos, harga &amp; margin pada masa simpan — rujukan untung walaupun Sheet berubah. Kemaskini esok: versi lama kekal dalam sejarah. Simpan dahulu supaya sebut harga yang dibuat dipautkan ke simpanan ini.</p>
+          {!saves.available && <p className={amber}><AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />Simpanan belum aktif — jalankan migration 186 (supabase/186_gift_calc_saves.sql) di Supabase SQL Editor. Senarai item &amp; sebut harga berbilang item tetap berfungsi.</p>}
+          {save && (
+            <div className="mt-2 space-y-2">
+              <div className="flex flex-wrap gap-1.5">
+                <button type="button" onClick={() => router.push('/admin/kurma/kalkulator')} className={btnTiny}><Plus className="h-3.5 w-3.5" />Senarai baharu (kosong)</button>
+                <button type="button" onClick={() => copy(`${window.location.origin}/admin/kurma/kalkulator?save=${save.id}`, 'Pautan simpanan disalin')} className={btnTiny}><Link2 className="h-3.5 w-3.5" />Salin pautan simpanan</button>
+                {confirmDel ? (
+                  <>
+                    <button type="button" onClick={doDelete} disabled={!!saveBusy} className={`${btnTiny} border-red-200 text-red-700 hover:bg-red-50`}>{saveBusy === 'delete' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}Sah padam simpanan ini</button>
+                    <button type="button" onClick={() => setConfirmDel(false)} className={btnTiny}>Batal</button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => setConfirmDel(true)} className={btnTiny}><Trash2 className="h-3.5 w-3.5" />Padam</button>
+                )}
+              </div>
+              {save.history && save.history.length > 0 && (
+                <details>
+                  <summary className="cursor-pointer text-xs font-semibold text-gray-600 hover:text-gray-900 inline-flex items-center gap-1"><History className="h-3.5 w-3.5" />Sejarah kemaskini ({save.history.length})</summary>
+                  <ul className="mt-1 divide-y divide-gray-100 text-xs text-gray-600">
+                    {save.history.map((h, i) => {
+                      const c = combineSnapshots(h.items.map(x => x.snapshot))
+                      return (
+                        <li key={i} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                          <span>{fmtDT(h.saved_at)} · {h.by ?? '—'} · {h.items.length} item · {fmtN(c.qty)} kotak · jualan <span className="font-mono">{fmtRm(c.jualan)}</span> · kos <span className="font-mono">{fmtRm(c.kos)}</span> · margin <span className="font-mono">{c.marginPct.toFixed(1)}%</span></span>
+                          <button type="button" onClick={() => { setBasket(h.items); setEditingId(null); toast.message('Versi lama dimuat ke senarai — tekan Kemaskini untuk jadikan semasa') }} className={btnTiny}><FolderOpen className="h-3.5 w-3.5" />Muat versi ini</button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </details>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -372,7 +663,7 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
           </div>
 
           {/* ── Cara kira ── */}
-          <details className="rounded-2xl border border-gray-200 bg-white" open>
+          <details className="rounded-2xl border border-gray-200 bg-white">
             <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-gray-700 hover:text-gray-900">Cara kira <span className="text-xs font-normal text-gray-400">— setiap langkah dengan nombor semasa</span></summary>
             <div className="px-4 pb-4 pt-1 border-t border-gray-100">
               <ol className="divide-y divide-gray-50 text-sm">
@@ -396,10 +687,12 @@ export function KalkulatorClient({ sheet, initialQuery }: { sheet: KalkulatorShe
           <ul className="list-disc pl-5 text-xs text-gray-600 space-y-1 mt-2">
             <li><b>Ikut Sheet</b>: tier automatik ikut kuantiti — kuantiti kecil 50 / 100 / 200 kotak, pukal 500 / 1,000 / 2,000. Kuantiti antara tier guna tier bawahnya (300 kotak → harga tier 200). Minimum 50 kotak. Harga cadangan = harga katalog tier (+ caj sticker/unit {fmtRm(stickerCfg.sell)} jika sticker).</li>
             <li><b>Kiraan bebas</b>: untuk pakej yang tiada dalam Sheet (kotak lain, kacang, dried fruit, bekas, alas). Senaraikan setiap kos seunit; harga cadangan = harga minimum untuk margin sasaran, dibundarkan naik ke RM0.10. Butang &quot;Kurma dari master&quot; kira kos kurma ikut RM/kg Sheet × gram.</li>
+            <li><b>Senarai item</b>: satu pesanan dengan beberapa jenis — tambah setiap kiraan ke senarai, &quot;Buat sebut harga (semua item)&quot; jadikan setiap item satu baris. Caj delivery &amp; kos tetap dikira ikut item — untuk satu pesanan, isi pada SATU item sahaja. Margin gabungan = jumlah baki ÷ jumlah pelanggan bayar.</li>
+            <li><b>Simpanan</b>: &quot;Simpan&quot; rekod senarai bersama kos, harga &amp; margin masa itu (snapshot). Buka semula dari senarai Simpanan: nilai dikira semula ikut Sheet semasa dan baris yang berubah tunjuk nilai masa simpan. &quot;Kemaskini&quot; simpan nilai baharu, versi lama kekal dalam Sejarah. Sebut harga yang dibuat dari simpanan dipautkan automatik (nombor muncul selepas dikeluarkan).</li>
             <li><b>Sticker logo</b> minimum {stickerCfg.min_pcs} keping; kos {fmtRm(stickerCfg.cost)} + tampal {fmtRm(stickerCfg.tampal)} seunit.</li>
             <li><b>Diskaun</b> dibundarkan ke sen seunit; <b>komisyen ejen, komisyen team sale (lalai 2%) &amp; fi</b> dibundarkan bagi satu pesanan dan dikira atas jualan produk selepas diskaun sahaja.</li>
             <li><b>Caj delivery pelanggan</b> masuk jumlah bayar &amp; margin, tetapi tiada komisyen/fi. Kos penghantaran sebenar isi di &quot;Kos tetap / pesanan&quot;.</li>
-            <li><b>Margin</b> = baki untung ÷ jumlah pelanggan bayar. &quot;Minimum untuk margin&quot; = harga/kotak terendah supaya margin ≥ sasaran selepas diskaun, komisyen, fi &amp; kos tetap.</li>
+            <li><b>Margin</b> = baki untung ÷ jumlah pelanggan bayar. &quot;Minimum untuk margin&quot; = harga/kotak terendah supaya margin ≥ sasaran selepas diskaun, komisyen, fi &amp; kos tetap. <b>Sasaran lalai 30% = harga buka</b>; bila pelanggan minta kurang, boleh turun (ubah sasaran di Lanjutan) tetapi <b>had merah syarikat {MIN_MARGIN_FLOOR_PCT}%</b>: lencana merah &amp; amaran bila margin bawah {MIN_MARGIN_FLOOR_PCT}% walau apa pun sasaran yang ditaip. Bawah sasaran tetapi atas had = amber.</li>
             <li>Deposit 50% untuk mula produksi; penghantaran dikira berasingan. Harga &amp; kos master ikut Sheet — ubah di Sheet, kemudian <b>Tarik dari Sheet</b>.</li>
           </ul>
         </div>

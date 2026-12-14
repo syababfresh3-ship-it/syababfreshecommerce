@@ -34,7 +34,8 @@ export const isManualSpec = (s: CalcSource): s is ManualSpec => 'lines' in s && 
 export interface StickerConfig { sell: number; cost: number; tampal: number; min_pcs: number }
 /** Baris pembukaan tab Harga Giftbox 2027 (13 Dis 2026): jual 0.50, kos sticker 0.11, kos tampal 0.20, minimum 100 keping. */
 export const STICKER_DEFAULTS: StickerConfig = { sell: 0.5, cost: 0.11, tampal: 0.2, min_pcs: 100 }
-export const DEFAULT_MARGIN_PCT = 20
+export const DEFAULT_MARGIN_PCT = 30        // sasaran lalai = harga buka (pemilik 14 Dis 2026: ruang bila pelanggan minta kurang)
+export const MIN_MARGIN_FLOOR_PCT = 20      // had merah syarikat: amaran merah bila margin bawah ini walau apa pun sasaran yang ditaip
 export const DEFAULT_SALE_COMMISSION_PCT = 2   // komisyen team sale (pemilik 13 Dis 2026: "boleh letak 2%")
 export const MIN_CUSTOM_QTY = 50
 
@@ -50,7 +51,7 @@ export interface GiftCalcInputs {
   komisyenPct: number       // komisyen ejen (luar) atas jualan produk selepas diskaun
   komisyenSalePct: number   // komisyen team sale (dalaman, lalai 2%) atas jualan produk selepas diskaun
   fiPct: number             // fi jualan produk (platform dsb.) atas jualan produk selepas diskaun
-  marginSasaranPct: number  // margin minimum sasaran (lalai 20)
+  marginSasaranPct: number  // margin minimum sasaran (lalai 30 = harga buka; had merah tetap MIN_MARGIN_FLOOR_PCT)
   sticker: boolean          // tambah sticker logo?
   stickerSell: number       // caj jual sticker/unit (lalai 0.50)
   cajDelivery: number       // RM caj penghantaran kepada pelanggan (satu pesanan)
@@ -66,8 +67,8 @@ export interface CalcStep { id: string; label: string; formula: string; value: n
 export interface GiftCalcResult {
   tier: { qty: number; category: string; label: string; manual: boolean }
   kos: { lines: CostLine[]; seunit: number; tetap: number; produk: number; jumlah: number }
-  harga: { katalog: number | null; katalogSticker: number | null; cadangan: number; jual: number; selepasDiskaun: number; minimumMargin: number | null }   // katalog null = kiraan bebas
-  pesanan: { jualan: number; komisyen: number; komisyenSale: number; fi: number; delivery: number; pelangganBayar: number; baki: number; marginPct: number; marginCukup: boolean }
+  harga: { katalog: number | null; katalogSticker: number | null; cadangan: number; jual: number; selepasDiskaun: number; minimumMargin: number | null; minimumHad: number | null }   // katalog null = kiraan bebas; minimumHad = harga/kotak untuk had merah 20%
+  pesanan: { jualan: number; komisyen: number; komisyenSale: number; fi: number; delivery: number; pelangganBayar: number; baki: number; marginPct: number; marginCukup: boolean; bawahHad: boolean }   // bawahHad = margin < had merah syarikat
   steps: CalcStep[]
   warnings: string[]
   notes: string[]
@@ -193,13 +194,17 @@ export function computeGiftCalc(source: CalcSource, raw: GiftCalcInputs, sticker
   // 2) Minimum harga/kotak untuk margin sasaran — bentuk tertutup, kemudian sah semula & naik sen jika pembundaran kurang.
   //    Dikira sebelum harga kerana kiraan bebas terbitkan harga cadangan daripadanya.
   const delivery = r2(Math.max(0, num(inputs.cajDelivery)))
-  let minimumMargin = minPriceForMargin({ kosJumlah, delivery, qty, d: d * 100, k: k * 100, ks: ks * 100, f: f * 100, m: mTarget })
-  if (minimumMargin == null) warnings.push(`Komisyen ejen ${(k * 100).toFixed(1)}% + team sale ${(ks * 100).toFixed(1)}% + fi ${(f * 100).toFixed(1)}% + margin sasaran ${mTarget.toFixed(1)}% mencapai 100% — harga minimum tidak boleh dikira`)
-  else for (let i = 0; i < 3; i++) {
-    const chk = marginAtPrice(minimumMargin, { kosJumlah, qty, d, k: k + ks, f, delivery })
-    if (chk + 1e-9 >= mTarget) break
-    minimumMargin = r2(minimumMargin + 0.01)
+  //    Disahkan semula & naik 0.01 jika pembundaran sen/pesanan masih kurang (maks 3×).
+  const minVerified = (m: number): number | null => {
+    let p = minPriceForMargin({ kosJumlah, delivery, qty, d: d * 100, k: k * 100, ks: ks * 100, f: f * 100, m })
+    if (p == null) return null
+    for (let i = 0; i < 3; i++) { if (marginAtPrice(p, { kosJumlah, qty, d, k: k + ks, f, delivery }) + 1e-9 >= m) break; p = r2(p + 0.01) }
+    return p
   }
+  const minimumMargin = minVerified(mTarget)
+  if (minimumMargin == null) warnings.push(`Komisyen ejen ${(k * 100).toFixed(1)}% + team sale ${(ks * 100).toFixed(1)}% + fi ${(f * 100).toFixed(1)}% + margin sasaran ${mTarget.toFixed(1)}% mencapai 100% — harga minimum tidak boleh dikira`)
+  // Had merah syarikat (20%): harga paling rendah dibenarkan, tidak bergantung pada sasaran yang ditaip
+  const minimumHad = mTarget === MIN_MARGIN_FLOOR_PCT ? minimumMargin : minVerified(MIN_MARGIN_FLOOR_PCT)
 
   // 3) Harga seunit — mod Sheet: katalog tier (+ caj sticker); kiraan bebas: minimum untuk margin sasaran, bundar naik RM0.10
   const katalog = row ? r2(num(row.price)) : null
@@ -231,6 +236,7 @@ export function computeGiftCalc(source: CalcSource, raw: GiftCalcInputs, sticker
   const baki = r2(pelangganBayar - kosJumlah - komisyen - komisyenSale - fi)
   const marginPct = pelangganBayar > 0 ? r2((baki / pelangganBayar) * 100) : 0
   const marginCukup = marginPct + 1e-9 >= mTarget
+  const bawahHad = marginPct + 1e-9 < MIN_MARGIN_FLOOR_PCT
   steps.push({ id: 'jualan', label: 'Jualan produk selepas diskaun', formula: `${selepasDiskaun.toFixed(2)} × ${fmtN(qty)}`, value: jualan, unit: 'rm' })
   steps.push({ id: 'komisyen', label: 'Komisyen ejen', formula: `${jualan.toFixed(2)} × ${(k * 100).toFixed(1)}% (delivery tiada komisyen)`, value: komisyen, unit: 'rm' })
   steps.push({ id: 'komisyen_sale', label: 'Komisyen team sale', formula: `${jualan.toFixed(2)} × ${(ks * 100).toFixed(1)}%`, value: komisyenSale, unit: 'rm' })
@@ -239,6 +245,7 @@ export function computeGiftCalc(source: CalcSource, raw: GiftCalcInputs, sticker
   steps.push({ id: 'baki', label: 'Baki untung pesanan', formula: `${pelangganBayar.toFixed(2)} − kos ${kosJumlah.toFixed(2)} − komisyen ejen ${komisyen.toFixed(2)} − komisyen sale ${komisyenSale.toFixed(2)} − fi ${fi.toFixed(2)}`, value: baki, unit: 'rm' })
   steps.push({ id: 'margin', label: 'Margin selepas semua input', formula: `${baki.toFixed(2)} ÷ ${pelangganBayar.toFixed(2)} × 100`, value: marginPct, unit: 'pct' })
   if (minimumMargin != null) steps.push({ id: 'minimum', label: `Minimum / kotak untuk margin ${mTarget.toFixed(0)}%`, formula: `(kos ${kosJumlah.toFixed(2)} − delivery ${delivery.toFixed(2)} × (1 − m)) ÷ (1 − k − ks − f − m) ÷ (1 − d) ÷ ${fmtN(qty)} → bundar naik`, value: minimumMargin, unit: 'rm' })
+  if (minimumHad != null && mTarget !== MIN_MARGIN_FLOOR_PCT) steps.push({ id: 'minimum_had', label: `Had merah syarikat ${MIN_MARGIN_FLOOR_PCT}% — harga paling rendah / kotak`, formula: `formula sama dengan m = ${MIN_MARGIN_FLOOR_PCT}%`, value: minimumHad, unit: 'rm' })
 
   // 5) Amaran & nota
   if (row) {
@@ -247,15 +254,16 @@ export function computeGiftCalc(source: CalcSource, raw: GiftCalcInputs, sticker
   } else if (!lines.some(l => l.key !== 'sticker' && l.diguna > 0)) warnings.push('Senarai kos kosong — isi sekurang-kurangnya satu baris kos seunit')
   if (stickerOn && qty < stickerCfg.min_pcs) warnings.push(`Sticker minimum ${fmtN(stickerCfg.min_pcs)} keping — kos sebenar untuk ${fmtN(qty)} kotak lebih tinggi daripada ${(stickerCfg.cost + stickerCfg.tampal).toFixed(2)}/unit`)
   if (manualPrice != null && manualPrice < kosSeunit) warnings.push(`Harga manual ${fmtRm(manualPrice)} bawah kos seunit ${fmtRm(kosSeunit)}`)
-  if (!marginCukup) warnings.push(`Margin ${marginPct.toFixed(1)}% bawah sasaran ${mTarget.toFixed(0)}%${minimumMargin != null ? ` — naikkan harga ke ${fmtRm(minimumMargin)}/kotak atau kurangkan kos/komisyen` : ''}`)
+  if (bawahHad) warnings.push(`Margin ${marginPct.toFixed(1)}% BAWAH HAD MINIMUM SYARIKAT ${MIN_MARGIN_FLOOR_PCT}% — jangan hantar${minimumHad != null ? `; paling rendah ${fmtRm(minimumHad)}/kotak` : ''}`)
+  else if (!marginCukup) warnings.push(`Margin ${marginPct.toFixed(1)}% bawah sasaran ${mTarget.toFixed(0)}%${minimumMargin != null ? ` — naikkan harga ke ${fmtRm(minimumMargin)}/kotak atau kurangkan kos/komisyen` : ''}`)
 
   return {
     tier: row
       ? { qty: row.qty, category: row.category ?? '', label: `${fmtN(row.qty)}${row.category ? ` (${row.category})` : ''}`, manual: false }
       : { qty, category: 'Kiraan bebas', label: `Kiraan bebas · ${fmtN(qty)} kotak`, manual: true },
     kos: { lines, seunit: kosSeunit, tetap: kosTetap, produk: kosProduk, jumlah: kosJumlah },
-    harga: { katalog, katalogSticker, cadangan, jual, selepasDiskaun, minimumMargin },
-    pesanan: { jualan, komisyen, komisyenSale, fi, delivery, pelangganBayar, baki, marginPct, marginCukup },
+    harga: { katalog, katalogSticker, cadangan, jual, selepasDiskaun, minimumMargin, minimumHad },
+    pesanan: { jualan, komisyen, komisyenSale, fi, delivery, pelangganBayar, baki, marginPct, marginCukup, bawahHad },
     steps, warnings, notes,
   }
 }
@@ -351,8 +359,9 @@ export function summaryText(a: { kurma: string; weight: string; ref?: string; in
     L.push(`Jualan: ${fmtRm(r.pesanan.jualan)}${r.pesanan.delivery ? ` + delivery ${fmtRm(r.pesanan.delivery)} = ${fmtRm(r.pesanan.pelangganBayar)}` : ''}`)
     if (i.komisyenPct || i.komisyenSalePct || i.fiPct) L.push(`Komisyen ejen ${r2(i.komisyenPct)}%: ${fmtRm(r.pesanan.komisyen)} · Team sale ${r2(i.komisyenSalePct)}%: ${fmtRm(r.pesanan.komisyenSale)} · Fi ${r2(i.fiPct)}%: ${fmtRm(r.pesanan.fi)}`)
     L.push(`Kos: ${fmtRm(r.kos.seunit)}/kotak × ${fmtN(qty)}${r.kos.tetap ? ` + kos tetap ${fmtRm(r.kos.tetap)}` : ''} = ${fmtRm(r.kos.jumlah)}`)
-    L.push(`Baki untung: ${fmtRm(r.pesanan.baki)} · Margin ${r.pesanan.marginPct.toFixed(1)}% (sasaran ${r2(i.marginSasaranPct)}%) — ${r.pesanan.marginCukup ? 'MENCUKUPI' : 'TIDAK CUKUP'}`)
+    L.push(`Baki untung: ${fmtRm(r.pesanan.baki)} · Margin ${r.pesanan.marginPct.toFixed(1)}% (sasaran ${r2(i.marginSasaranPct)}%) — ${r.pesanan.marginCukup ? 'MENCUKUPI' : r.pesanan.bawahHad ? `BAWAH HAD ${MIN_MARGIN_FLOOR_PCT}%` : 'BAWAH SASARAN'}`)
     if (r.harga.minimumMargin != null) L.push(`Minimum untuk margin ${r2(i.marginSasaranPct)}%: ${fmtRm(r.harga.minimumMargin)}/kotak`)
+    if (r.harga.minimumHad != null && r2(i.marginSasaranPct) !== MIN_MARGIN_FLOOR_PCT) L.push(`Had merah syarikat ${MIN_MARGIN_FLOOR_PCT}%: ${fmtRm(r.harga.minimumHad)}/kotak`)
     for (const w of r.warnings) L.push(`⚠ ${w}`)
   } else {
     L.push('*Sebut harga Custom Gift Box Kurma — SyababFresh*')
@@ -362,6 +371,126 @@ export function summaryText(a: { kurma: string; weight: string; ref?: string; in
     L.push(`Jumlah: ${fmtRm(r.pesanan.jualan)}${r.pesanan.delivery ? ` + penghantaran ${fmtRm(r.pesanan.delivery)} = ${fmtRm(r.pesanan.pelangganBayar)}` : ' (penghantaran dikira berasingan)'}`)
     L.push('Deposit 50% untuk mula produksi · tempoh siap ~2 minggu selepas artwork disahkan')
   }
+  if (a.link) L.push(a.link)
+  return L.join('\n')
+}
+
+// ── Senarai item & simpanan (14 Dis 2026) ─────────────────────
+// Team sale kumpul beberapa konfigurasi (3 jenis berbeza → 3 baris sebut harga), simpan ke DB bersama snapshot
+// kos/harga/margin MASA SIMPAN (rujukan untung walaupun Sheet berubah kemudian), kemaskini esok, pautkan ke sebut harga.
+// Setiap item simpan `query` (format pautan kalkulator) → boleh dinilai semula dengan Sheet semasa (`evalCalcQuery`).
+export const MAX_SAVE_ITEMS = 30
+export interface CalcItemSnapshot {
+  mode: CalcMode; kurma: string; weight: string; qty: number; tier: string
+  kosSeunit: number; cadangan: number; jual: number; selepasDiskaun: number
+  jualan: number; kosJumlah: number; komisyen: number; komisyenSale: number; fi: number; delivery: number
+  pelangganBayar: number; baki: number; marginPct: number; marginCukup: boolean
+}
+export interface CalcSaveItem { id: string; title: string; description: string; query: string; snapshot: CalcItemSnapshot }
+export interface CalcSaveHistoryEntry { saved_at: string; by: string | null; sheet_fetched_at: string | null; items: CalcSaveItem[] }
+export interface CalcSave {
+  id: string; label: string; items: CalcSaveItem[]; sheet_fetched_at: string | null
+  quotation_id: string | null; quotation: { quote_number: string | null; status: string | null } | null
+  history?: CalcSaveHistoryEntry[]
+  created_by_name: string | null; updated_by_name: string | null; created_at: string; updated_at: string
+}
+
+export function snapshotOf(sel: Partial<CalcSelection>, inputs: GiftCalcInputs, r: GiftCalcResult): CalcItemSnapshot {
+  const bebas = sel.mode === 'bebas'
+  return {
+    mode: bebas ? 'bebas' : 'sheet', kurma: bebas ? '' : (sel.kurma ?? ''), weight: bebas ? '' : (sel.weight ?? ''), qty: inputs.qty, tier: r.tier.label,
+    kosSeunit: r.kos.seunit, cadangan: r.harga.cadangan, jual: r.harga.jual, selepasDiskaun: r.harga.selepasDiskaun,
+    jualan: r.pesanan.jualan, kosJumlah: r.kos.jumlah, komisyen: r.pesanan.komisyen, komisyenSale: r.pesanan.komisyenSale, fi: r.pesanan.fi, delivery: r.pesanan.delivery,
+    pelangganBayar: r.pesanan.pelangganBayar, baki: r.pesanan.baki, marginPct: r.pesanan.marginPct, marginCukup: r.pesanan.marginCukup,
+  }
+}
+
+/** "?a=1&b=2" / "a=1&b=2" → { a: '1', b: '2' } (kunci pertama menang). */
+export function parseQueryString(qs: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of new URLSearchParams(String(qs ?? '').replace(/^\?/, ''))) if (!(k in out)) out[k] = v
+  return out
+}
+
+/**
+ * Nilai semula satu item senarai dari query tersimpan dengan baris Sheet SEMASA.
+ * Kurma/berat yang dinyatakan tetapi tiada lagi dalam Sheet → result null + amaran (TIDAK diganti senyap — elak salah harga).
+ */
+export function evalCalcQuery<T extends GiftCalcRow>(query: string, rows: T[], stickerCfg: StickerConfig = STICKER_DEFAULTS): { sel: Partial<CalcSelection>; inputs: GiftCalcInputs; row: T | null; result: GiftCalcResult | null; warning: string | null } {
+  const { sel, inputs } = decodeCalcQuery(parseQueryString(query))
+  if (sel.mode === 'bebas') {
+    const lines = sel.lines ?? []
+    return { sel, inputs, row: null, result: lines.length ? computeGiftCalc({ lines }, inputs, stickerCfg) : null, warning: lines.length ? null : 'Kiraan bebas tanpa baris kos' }
+  }
+  const kurmas = [...new Set(rows.map(r => r.kurma))]
+  const kurma = sel.kurma ?? kurmas[0] ?? ''
+  if (!kurmas.includes(kurma)) return { sel, inputs, row: null, result: null, warning: `${kurma || 'Kurma'} tiada dalam Sheet semasa` }
+  const weights = [...new Set(rows.filter(r => r.kurma === kurma).map(r => r.weight))].sort((a, b) => weightGrams(a) - weightGrams(b))
+  const weight = sel.weight ?? weights[0] ?? ''
+  if (!weights.includes(weight)) return { sel, inputs, row: null, result: null, warning: `${kurma} ${weight} tiada dalam Sheet semasa` }
+  const picked = pickCustomTier(rows, kurma, weight, inputs.qty)
+  return { sel: { ...sel, kurma, weight }, inputs, row: picked.row, result: picked.row ? computeGiftCalc(picked.row, inputs, stickerCfg) : null, warning: picked.warning }
+}
+
+export interface CalcCombined { count: number; qty: number; jualan: number; kos: number; komisyen: number; komisyenSale: number; fi: number; delivery: number; pelangganBayar: number; baki: number; marginPct: number }
+/** Jumlah satu pesanan berbilang item — margin gabungan = Σ baki ÷ Σ pelanggan bayar. Delivery/kos tetap dijumlah ikut item (letak pada satu item sahaja). */
+export function combineSnapshots(items: CalcItemSnapshot[]): CalcCombined {
+  const sum = (f: (s: CalcItemSnapshot) => number) => r2(items.reduce((a, s) => a + num(f(s)), 0))
+  const c: CalcCombined = {
+    count: items.length, qty: items.reduce((a, s) => a + Math.max(0, Math.floor(num(s.qty))), 0),
+    jualan: sum(s => s.jualan), kos: sum(s => s.kosJumlah), komisyen: sum(s => s.komisyen), komisyenSale: sum(s => s.komisyenSale), fi: sum(s => s.fi),
+    delivery: sum(s => s.delivery), pelangganBayar: sum(s => s.pelangganBayar), baki: sum(s => s.baki), marginPct: 0,
+  }
+  c.marginPct = c.pelangganBayar > 0 ? r2(c.baki / c.pelangganBayar * 100) : 0
+  return c
+}
+
+const SNAP_NUM = ['qty', 'kosSeunit', 'cadangan', 'jual', 'selepasDiskaun', 'jualan', 'kosJumlah', 'komisyen', 'komisyenSale', 'fi', 'delivery', 'pelangganBayar', 'baki', 'marginPct'] as const
+/** Sahkan muatan item dari pelayar/DB: bentuk salah → null; nombor dibundar sen; teks dipotong. */
+export function sanitizeSaveItems(raw: unknown): CalcSaveItem[] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_SAVE_ITEMS) return null
+  const out: CalcSaveItem[] = []
+  for (const x of raw) {
+    if (!x || typeof x !== 'object') return null
+    const o = x as Record<string, unknown>
+    const sn = o.snapshot as Record<string, unknown> | undefined
+    if (typeof o.query !== 'string' || o.query.length > 4000 || !sn || typeof sn !== 'object') return null
+    const nums = {} as Record<(typeof SNAP_NUM)[number], number>
+    for (const k of SNAP_NUM) { const v = Number(sn[k]); if (!Number.isFinite(v)) return null; nums[k] = k === 'qty' ? Math.max(1, Math.floor(v)) : r2(v) }
+    const id = typeof o.id === 'string' && /^[\w-]{1,40}$/.test(o.id) ? o.id : `it${out.length}_${Math.random().toString(36).slice(2, 8)}`
+    out.push({
+      id, title: String(o.title ?? '').slice(0, 200), description: String(o.description ?? '').slice(0, 1000), query: o.query,
+      snapshot: { ...nums, mode: sn.mode === 'bebas' ? 'bebas' : 'sheet', kurma: String(sn.kurma ?? '').slice(0, 80), weight: String(sn.weight ?? '').slice(0, 20), tier: String(sn.tier ?? '').slice(0, 80), marginCukup: !!sn.marginCukup },
+    })
+  }
+  return out
+}
+
+export interface QuotationHandoff {
+  items: { name: string; description: string | null; qty: number; unit: string; rate: number }[]
+  charges: { label: string; amount: number }[]
+  calc_save_id?: string
+}
+/** Muatan pra-isi editor sebut harga: satu baris setiap item (harga selepas diskaun), caj penghantaran dijumlah jadi satu caj. */
+export function quotationHandoffFrom(items: CalcSaveItem[], calcSaveId?: string | null): QuotationHandoff {
+  const delivery = r2(items.reduce((a, it) => a + num(it.snapshot.delivery), 0))
+  return {
+    items: items.map(it => ({ name: it.title, description: it.description || null, qty: it.snapshot.qty, unit: 'box', rate: it.snapshot.selepasDiskaun })),
+    charges: delivery > 0 ? [{ label: 'Caj penghantaran', amount: delivery }] : [],
+    ...(calcSaveId ? { calc_save_id: calcSaveId } : {}),
+  }
+}
+
+/** Ringkasan dalaman senarai item (WhatsApp kepada pemilik / nota CRM) — ada kos & margin, BUKAN untuk pelanggan. */
+export function listSummaryText(a: { label: string; items: CalcSaveItem[]; link?: string }): string {
+  const c = combineSnapshots(a.items.map(i => i.snapshot))
+  const L = [`Senarai item custom gift — ${a.label || 'tanpa nama'} (${c.count} item, ${fmtN(c.qty)} kotak)`]
+  a.items.forEach((it, i) => {
+    const s = it.snapshot
+    L.push(`${i + 1}. ${it.title}: ${fmtN(s.qty)} × ${fmtRm(s.selepasDiskaun)} = ${fmtRm(s.jualan)} · kos ${fmtRm(s.kosSeunit)}/unit · margin ${s.marginPct.toFixed(1)}%${s.marginCukup ? '' : s.marginPct < MIN_MARGIN_FLOOR_PCT ? ` (BAWAH HAD ${MIN_MARGIN_FLOOR_PCT}%)` : ' (bawah sasaran)'}`)
+  })
+  L.push(`Jumlah jualan ${fmtRm(c.jualan)}${c.delivery ? ` + delivery ${fmtRm(c.delivery)}` : ''} = ${fmtRm(c.pelangganBayar)} · kos ${fmtRm(c.kos)} · komisyen ${fmtRm(r2(c.komisyen + c.komisyenSale))} · fi ${fmtRm(c.fi)}`)
+  L.push(`Baki untung ${fmtRm(c.baki)} · margin gabungan ${c.marginPct.toFixed(1)}%`)
   if (a.link) L.push(a.link)
   return L.join('\n')
 }

@@ -101,7 +101,7 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Pra-isi dari Kalkulator Custom Gift: undefined = belum dibaca; null = tiada. Disimpan dalam ref supaya larian kedua
   // effect (StrictMode dev) guna nilai yang sama — sessionStorage sudah dibuang selepas bacaan pertama.
-  const handoffRef = useRef<Partial<Quotation> | null | undefined>(undefined)
+  const handoffRef = useRef<(Partial<Quotation> & { calc_save_id?: string }) | null | undefined>(undefined)   // calc_save_id: pautan balik ke simpanan Kalkulator Custom Gift
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -180,6 +180,9 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
     try {
       if (!id) {
         const j = await api('/api/admin/quotations', { method: 'POST', body: JSON.stringify({ ...toPayload(form), issue }) })
+        // Pra-isi dari simpanan Kalkulator Custom Gift → catat quotation_id pada simpanan (fire-and-forget; gagal senyap)
+        const calcSaveId = handoffRef.current?.calc_save_id
+        if (calcSaveId && j?.id) fetch(`/api/admin/kurma/kalkulator/saves/${calcSaveId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quotation_id: j.id }), keepalive: true }).catch(() => {})
         toast.success(issue ? `Dikeluarkan: ${j.quote_number}` : 'Draf disimpan')
         router.push(`/admin/quotations/${j.id}`)
         return

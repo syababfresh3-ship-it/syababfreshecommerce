@@ -19,7 +19,8 @@ const ROWS = [...RM_LIBYA, ...KECIL, ...PUKAL, ...POUCH]
 const CUSTOM = customRows(ROWS)
 
 // Lalai ujian: komisyen team sale 0 supaya angka contoh Sheet kekal; lalai sebenar (2%) diuji dalam kes 16
-const inp = (o = {}) => ({ ...defaultInputs(), komisyenSalePct: 0, ...o })
+// Lekapan ujian 1–20 ditulis pada sasaran 20% (lalai asal); lalai sebenar kini 30% (pemilik 14 Dis 2026) — ujian 21 semak lalai & had.
+const inp = (o = {}) => ({ ...defaultInputs(), komisyenSalePct: 0, marginSasaranPct: 20, ...o })
 const pick = (qty) => pickCustomTier(CUSTOM, 'Libya / Tunisia', '100g', qty).row
 
 test('1. contoh Sheet: Ready-made Libya 100g × 1000 @ margin sasaran 20%', () => {
@@ -177,21 +178,21 @@ test('14. encode/decode query: pusingan penuh & sampah → lalai', () => {
 test('16. komisyen team sale lalai 2% atas jualan selepas diskaun; masuk baki, margin & minimum', () => {
   assert.equal(defaultInputs().komisyenSalePct, 2)
   const { row } = pickCustomTier(RM_LIBYA, 'Libya Premium', '100g', 1000)
-  const r = computeGiftCalc(row, { ...defaultInputs(), qty: 1000 })
+  const r = computeGiftCalc(row, { ...defaultInputs(), marginSasaranPct: 20, qty: 1000 })
   assert.equal(r.pesanan.komisyenSale, 80)                 // 4000 × 2%
   assert.equal(r.pesanan.komisyen, 0)
   assert.equal(r.pesanan.baki, 2020)                       // 4000 − 1900 − 80
   assert.equal(r.pesanan.marginPct, 50.5)
   assert.equal(r.harga.minimumMargin, 2.44)                // 1900 / (1 − 0.02 − 0.20) / 1000 = 2.4359 → 2.44
-  const at = computeGiftCalc(row, { ...defaultInputs(), qty: 1000, hargaManual: 2.44 })
+  const at = computeGiftCalc(row, { ...defaultInputs(), marginSasaranPct: 20, qty: 1000, hargaManual: 2.44 })
   assert.equal(at.pesanan.marginCukup, true)
-  const below = computeGiftCalc(row, { ...defaultInputs(), qty: 1000, hargaManual: 2.43 })
+  const below = computeGiftCalc(row, { ...defaultInputs(), marginSasaranPct: 20, qty: 1000, hargaManual: 2.43 })
   assert.equal(below.pesanan.marginCukup, false)
   // delivery tiada komisyen team sale; ejen + team sale digabung dalam penyebut minimum
-  const dl = computeGiftCalc(row, { ...defaultInputs(), qty: 1000, cajDelivery: 300, komisyenPct: 5 })
+  const dl = computeGiftCalc(row, { ...defaultInputs(), marginSasaranPct: 20, qty: 1000, cajDelivery: 300, komisyenPct: 5 })
   assert.equal(dl.pesanan.komisyenSale, 80); assert.equal(dl.pesanan.komisyen, 200)
   assert.ok(dl.steps.some(s => s.id === 'komisyen_sale'))
-  assert.ok(summaryText({ kurma: row.kurma, weight: row.weight, inputs: { ...defaultInputs(), qty: 1000 }, result: r, internal: true }).includes('Team sale 2%'))
+  assert.ok(summaryText({ kurma: row.kurma, weight: row.weight, inputs: { ...defaultInputs(), marginSasaranPct: 20, qty: 1000 }, result: r, internal: true }).includes('Team sale 2%'))
 })
 
 test('17. kiraan bebas: senarai kos sendiri → harga cadangan dari margin sasaran, bundar naik RM0.10 (contoh WhatsApp Hasbi)', () => {
@@ -244,4 +245,99 @@ test('15. summaryText: dalaman ada kos & margin; pelanggan tiada', () => {
   const cust = summaryText({ kurma: row.kurma, weight: row.weight, inputs, result: r, internal: false })
   assert.ok(cust.includes('RM8.30') && cust.includes('300 kotak'))
   assert.ok(!/Kos:|Margin|komisyen/i.test(cust))
+})
+
+// ── Senarai item & simpanan (14 Dis 2026) ─────────────────────
+import { snapshotOf, combineSnapshots, evalCalcQuery, parseQueryString, sanitizeSaveItems, quotationHandoffFrom, listSummaryText, r2, MAX_SAVE_ITEMS } from '../src/lib/gift-calc-core.ts'
+
+test('18. snapshot item & gabungan: 2 item satu pesanan → jumlah & margin gabungan = Σ baki ÷ Σ bayar', () => {
+  const custom = customRows(ROWS); const K = custom[0].kurma, W = custom[0].weight
+  const ia = inp({ qty: 100, cajDelivery: 50 })
+  const ra = computeGiftCalc(pickCustomTier(custom, K, W, 100).row, ia)
+  const sa = snapshotOf({ kurma: K, weight: W, mode: 'sheet' }, ia, ra)
+  assert.equal(sa.mode, 'sheet'); assert.equal(sa.kurma, K); assert.equal(sa.qty, 100); assert.equal(sa.selepasDiskaun, 9.30); assert.equal(sa.kosSeunit, 3.51); assert.equal(sa.delivery, 50); assert.equal(sa.marginCukup, true)
+  const lines = [{ label: 'Kotak', amount: 9 }, { label: 'Ajwa VIP 150g', amount: 5.85 }, { label: 'Safawi', amount: 2.7 }, { label: 'Bekas', amount: 3.2 }]
+  const ib = inp({ qty: 470 }); const rb = computeGiftCalc({ lines }, ib)
+  const sb = snapshotOf({ mode: 'bebas', lines }, ib, rb)
+  assert.equal(sb.mode, 'bebas'); assert.equal(sb.kurma, ''); assert.equal(sb.cadangan, 26)
+  const c = combineSnapshots([sa, sb])
+  assert.equal(c.count, 2); assert.equal(c.qty, 570)
+  assert.equal(c.jualan, r2(ra.pesanan.jualan + rb.pesanan.jualan)); assert.equal(c.delivery, 50)
+  assert.equal(c.pelangganBayar, r2(ra.pesanan.pelangganBayar + rb.pesanan.pelangganBayar))
+  assert.equal(c.kos, r2(ra.kos.jumlah + rb.kos.jumlah)); assert.equal(c.baki, r2(ra.pesanan.baki + rb.pesanan.baki))
+  assert.equal(c.marginPct, r2(c.baki / c.pelangganBayar * 100))
+  assert.deepEqual(combineSnapshots([]), { count: 0, qty: 0, jualan: 0, kos: 0, komisyen: 0, komisyenSale: 0, fi: 0, delivery: 0, pelangganBayar: 0, baki: 0, marginPct: 0 })
+})
+
+test('19. evalCalcQuery: nilai semula query tersimpan dengan Sheet semasa; kurma hilang → amaran, bukan ganti senyap', () => {
+  const custom = customRows(ROWS); const K = custom[0].kurma, W = custom[0].weight
+  const i = inp({ qty: 300, diskaunPct: 5, sticker: true })
+  const ev = evalCalcQuery(encodeCalcQuery({ kurma: K, weight: W, mode: 'sheet' }, i), custom)
+  assert.deepEqual(ev.result, computeGiftCalc(pickCustomTier(custom, K, W, 300).row, i))
+  assert.equal(ev.row.qty, 200); assert.equal(ev.warning, null); assert.equal(ev.sel.kurma, K)
+  assert.equal(evalCalcQuery('q=100', custom).sel.kurma, K)                       // pautan lama tanpa kurma → kurma pertama
+  const gone = evalCalcQuery(encodeCalcQuery({ kurma: 'Kurma Hilang', weight: W }, i), custom)
+  assert.equal(gone.result, null); assert.match(gone.warning, /tiada dalam Sheet/)
+  const goneW = evalCalcQuery(encodeCalcQuery({ kurma: K, weight: '9kg' }, i), custom)
+  assert.equal(goneW.result, null); assert.match(goneW.warning, /9kg tiada/)
+  const lines = [{ label: 'Kotak', amount: 9 }, { label: 'Isi', amount: 11.75 }]
+  const evb = evalCalcQuery('?' + encodeCalcQuery({ mode: 'bebas', lines }, inp({ qty: 470 })), custom)
+  assert.equal(evb.result.kos.seunit, 20.75); assert.equal(evb.result.harga.cadangan, 26); assert.equal(evb.row, null)
+  assert.equal(evalCalcQuery('mode=bebas&q=10', custom).result, null)
+  assert.deepEqual(parseQueryString('?a=1&b=2&a=3'), { a: '1', b: '2' })
+})
+
+test('20. sanitizeSaveItems & quotationHandoffFrom: muatan sah dibundar, bentuk salah → null; 3 item → 3 baris + satu caj penghantaran', () => {
+  const custom = customRows(ROWS); const K = custom[0].kurma, W = custom[0].weight
+  const mk = (qty, extra = {}) => {
+    const i = inp({ qty, ...extra }); const r = computeGiftCalc(pickCustomTier(custom, K, W, qty).row, i)
+    return { id: `it${qty}`, title: `Custom ${W} — ${K}`, description: `${qty} kotak`, query: encodeCalcQuery({ kurma: K, weight: W }, i), snapshot: snapshotOf({ kurma: K, weight: W }, i, r) }
+  }
+  const items = [mk(100, { cajDelivery: 80 }), mk(200), mk(600)]
+  const clean = sanitizeSaveItems(JSON.parse(JSON.stringify(items)))
+  assert.equal(clean.length, 3); assert.deepEqual(clean[0].snapshot, items[0].snapshot); assert.equal(clean[2].id, 'it600'); assert.equal(clean[2].query, items[2].query)
+  const dirty = sanitizeSaveItems([{ ...items[0], id: 'bad id!', snapshot: { ...items[0].snapshot, kosSeunit: 3.5149999, qty: '100.7' } }])
+  assert.equal(dirty[0].snapshot.kosSeunit, 3.51); assert.equal(dirty[0].snapshot.qty, 100); assert.match(dirty[0].id, /^it0_/)
+  assert.equal(sanitizeSaveItems('x'), null); assert.equal(sanitizeSaveItems([{ query: 'q=1' }]), null); assert.equal(sanitizeSaveItems([null]), null)
+  assert.equal(sanitizeSaveItems([{ ...items[0], snapshot: { ...items[0].snapshot, baki: 'abc' } }]), null)
+  assert.equal(sanitizeSaveItems(Array.from({ length: MAX_SAVE_ITEMS + 1 }, () => items[0])), null)
+  assert.deepEqual(sanitizeSaveItems([]), [])
+  const h = quotationHandoffFrom(items, 'save-1')
+  assert.equal(h.items.length, 3); assert.equal(h.items[0].unit, 'box'); assert.equal(h.items[0].rate, items[0].snapshot.selepasDiskaun); assert.equal(h.items[2].qty, 600); assert.equal(h.items[1].description, '200 kotak')
+  assert.deepEqual(h.charges, [{ label: 'Caj penghantaran', amount: 80 }]); assert.equal(h.calc_save_id, 'save-1')
+  assert.equal('calc_save_id' in quotationHandoffFrom([mk(100)]), false); assert.deepEqual(quotationHandoffFrom([mk(100)]).charges, [])
+  const txt = listSummaryText({ label: 'ABC', items, link: 'https://x' })
+  assert.ok(txt.includes('3 item') && txt.includes('margin gabungan') && txt.includes('1. Custom') && txt.endsWith('https://x'))
+})
+
+import { DEFAULT_MARGIN_PCT, MIN_MARGIN_FLOOR_PCT } from '../src/lib/gift-calc-core.ts'
+
+test('21. lalai margin sasaran 30% (harga buka) + had merah syarikat 20%: amaran, harga minimum had, pautan tanpa m = 30', () => {
+  assert.equal(DEFAULT_MARGIN_PCT, 30); assert.equal(MIN_MARGIN_FLOOR_PCT, 20)
+  assert.equal(defaultInputs().marginSasaranPct, 30); assert.equal(decodeCalcQuery({}).inputs.marginSasaranPct, 30)
+  assert.ok(!/(^|&)m=/.test(encodeCalcQuery({}, defaultInputs()))); assert.match(encodeCalcQuery({}, { ...defaultInputs(), marginSasaranPct: 20 }), /(^|&)m=20(&|$)/)
+  const custom = customRows(ROWS); const K = custom[0].kurma, W = custom[0].weight
+  const row = pickCustomTier(custom, K, W, 100).row               // harga 9.30, kos 3.51
+  const base = { ...defaultInputs(), komisyenSalePct: 0, qty: 100 }  // sasaran 30%
+  const ok = computeGiftCalc(row, base)
+  assert.equal(ok.pesanan.marginCukup, true); assert.equal(ok.pesanan.bawahHad, false)
+  assert.equal(ok.harga.minimumMargin, 5.02)                        // 3.51 ÷ 0.70 → bundar naik
+  assert.equal(ok.harga.minimumHad, 4.39)                           // 3.51 ÷ 0.80 → garis merah
+  assert.ok(ok.steps.some(s => s.id === 'minimum_had'))
+  const amber = computeGiftCalc(row, { ...base, hargaManual: 4.60 })  // 23.7%: bawah sasaran, atas had
+  assert.equal(amber.pesanan.marginCukup, false); assert.equal(amber.pesanan.bawahHad, false)
+  assert.ok(amber.warnings.some(w => /bawah sasaran 30%/.test(w))); assert.ok(!amber.warnings.some(w => /HAD MINIMUM/.test(w)))
+  const red = computeGiftCalc(row, { ...base, hargaManual: 4.20 })    // 16.4%: bawah had
+  assert.equal(red.pesanan.bawahHad, true); assert.equal(red.pesanan.marginCukup, false)
+  assert.ok(red.warnings.some(w => /HAD MINIMUM SYARIKAT 20%/.test(w))); assert.ok(!red.warnings.some(w => /bawah sasaran/.test(w)))
+  // tepat pada had → bukan bawah had
+  assert.equal(computeGiftCalc(row, { ...base, hargaManual: 4.39 }).pesanan.bawahHad, false)
+  // sasaran = had → minimumHad sama dengan minimumMargin
+  const same = computeGiftCalc(row, { ...base, marginSasaranPct: 20 }); assert.equal(same.harga.minimumHad, same.harga.minimumMargin)
+  // kiraan bebas contoh Hasbi pada lalai baharu (30%, team sale 2%): 20.75 ÷ 0.68 = 30.52 → cadangan 30.60
+  const bebas = computeGiftCalc({ lines: [{ label: 'Kotak', amount: 9 }, { label: 'Isi', amount: 11.75 }] }, { ...defaultInputs(), qty: 470 })
+  assert.equal(bebas.harga.minimumMargin, 30.52); assert.equal(bebas.harga.cadangan, 30.6); assert.equal(bebas.pesanan.marginCukup, true)
+  // ringkasan dalaman sebut status had
+  const txt = summaryText({ kurma: K, weight: W, inputs: { ...base, hargaManual: 4.20 }, result: red, internal: true })
+  assert.match(txt, /BAWAH HAD 20%/)
 })
