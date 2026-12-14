@@ -4,6 +4,7 @@
 // Ramadan message-match); /shop ditambah sebagai tab. Beli guna troli & checkout kedai sedia ada
 // (useCartStore → /cart → /checkout) yang dilalukan terus pada hos kurma oleh proxy.
 // Fail ini client-safe (tiada DB) — konfigurasi + copy + jenis. Data: lib/kurma-shop-data.ts.
+// 14 Dis 2026: Gift Box Ready Made diasingkan ke page sendiri /ready-made (READY_MADE_*) — /shop = runcit kering sahaja.
 import type { Product, ProductVariant } from '@/types'
 
 export type ShopProduct = Product & { product_variants: ProductVariant[] }
@@ -11,8 +12,6 @@ export interface ShopSection { id: string; title: string; slug: string; products
 
 /** Seksyen ikut susunan papar. `slugs` = slug kategori DB (produk dalam kategori itu masuk seksyen ini). */
 export const SHOP_SECTIONS: { id: string; title: string; slugs: string[] }[] = [
-  // Gift box ready made (kategori `gift-box`, 10 Dis 2026) — dipaut dari menu "Ready Made" (#gift-box)
-  { id: 'gift-box', title: 'Gift Box Ready Made', slugs: ['gift-box'] },
   { id: 'ajwa', title: 'Kurma Ajwa', slugs: ['kurma-ajwa'] },
   { id: 'safawi', title: 'Kurma Safawi', slugs: ['kurma-safawi'] },
   { id: 'medjoul', title: 'Kurma Medjoul', slugs: ['kurma-medjoul'] },
@@ -26,6 +25,9 @@ export const SHOP_SECTIONS: { id: string; title: string; slugs: string[] }[] = [
   { id: 'kacang', title: 'Kacang', slugs: ['kacang'] },
 ]
 // Sengaja TIADA: 'kurma-muda-segar' (kurma muda/fresh = rantai sejuk, bukan barang kering).
+
+/** Gift box ready made (kategori `gift-box`, 10 Dis 2026) — page sendiri /ready-made sejak 14 Dis 2026 (dulu seksyen #gift-box dalam /shop). */
+export const READY_MADE_SECTION: { id: string; title: string; slugs: string[] } = { id: 'gift-box', title: 'Gift Box Ready Made', slugs: ['gift-box'] }
 
 /** Produk dikecualikan walau kategorinya masuk — barang sejuk beku tak sesuai kedai kering. Ubah di sini. */
 export const SHOP_EXCLUDE_PRODUCT_SLUGS: string[] = ['kurma-sejuk-beku']
@@ -77,3 +79,46 @@ export const SHOP_FAQ: ShopFaq[] = [
   },
 ]
 
+
+// ── Gift Box Ready Made — /ready-made (14 Dis 2026) ───────────────────────────
+// Keputusan pemilik: asingkan dari /shop — pembeli hadiah ≠ pembeli runcit, menu "Ready Made" jadi tab sebenar
+// (dulu anchor /shop#gift-box, tab "Shop" yang aktif), dan URL sendiri untuk carian "gift box kurma siap".
+export const READY_MADE_META = {
+  title: 'Gift Box Kurma Ready Made — Siap Hantar, Beli dari 1 Kotak | SyababFresh',
+  description:
+    'Gift box kurma siap bungkus: Libya, Ajwa, Safawi, Mariami, Medjoul & Royal Dates dalam kotak 100g hingga 1kg. Harga ikut kuantiti, bayar online, pos ke seluruh Malaysia.',
+}
+export const READY_MADE_WA_TEXT =
+  'Salam Syabab Dates 👋\n\nSaya nak order gift box kurma ready made. Boleh bantu?\n\nSaiz kotak / jenis kurma: ___\nKuantiti: ___\nHantar ke (negeri): ___'
+
+/** Kumpulan ikut saiz kotak (token saiz dalam nama; Royal Dates berasingan) — pelanggan banding jenis kurma pada saiz sama. */
+export function readyMadeGroups<T extends { name: string }>(products: T[]): { label: string; slug: string; products: T[] }[] {
+  const order = ['Kotak 100g', 'Kotak 200g', 'Kotak 500g', 'Kotak 1kg', 'Royal Dates']
+  const of = (p: T) => /royal dates/i.test(p.name) ? 'Royal Dates'
+    : /\b1kg\b/i.test(p.name) ? 'Kotak 1kg' : /\b500g\b/i.test(p.name) ? 'Kotak 500g' : /\b200g\b/i.test(p.name) ? 'Kotak 200g' : /\b100g\b/i.test(p.name) ? 'Kotak 100g' : 'Lain-lain'
+  const map = new Map<string, T[]>()
+  for (const p of products) { const k = of(p); if (!map.has(k)) map.set(k, []); map.get(k)!.push(p) }
+  return [...order, 'Lain-lain'].filter(k => map.has(k)).map(k => ({ label: k, slug: k.toLowerCase().replace(/\s+/g, '-'), products: map.get(k)! }))
+}
+
+// FAQ pembeli gift box ready made — UI + FAQPage JSON-LD. Fakta: tier kuantiti bermula 1 kotak (Sheet Giftbox 2027
+// Ready-made @1/10/50/100/300), custom = min 50 kotak & ~2 minggu (GIFT_FAQ), penghantaran sama seperti SHOP_FAQ.
+export const READY_MADE_FAQ: ShopFaq[] = [
+  {
+    q: 'Apa beza gift box ready made dengan custom gift box?',
+    a: 'Ready made guna design kotak sedia ada — boleh beli terus dari 1 kotak, bayar online dan dihantar seperti pesanan biasa. Custom gift box pula dicetak dengan logo dan design anda sendiri, minimum 50 kotak, dan ambil lebih kurang 2 minggu bekerja untuk design, cetak dan bungkus.',
+    link: { host: 'kurma', path: '/', label: 'Lihat custom gift box berjenama' },
+  },
+  {
+    q: 'Harga ikut kuantiti ke?',
+    a: 'Ya. Setiap produk ada beberapa tier kuantiti — pilih pada butang "Pilih saiz" dan harga sekotak turun bila kuantiti naik. Untuk kuantiti melebihi tier tertinggi, WhatsApp kami untuk sebut harga.',
+  },
+  {
+    q: 'Saiz kotak dan jenis kurma apa yang ada?',
+    a: 'Kotak 100g, 200g, 500g dan 1kg untuk kurma Libya, Ajwa, Mariami, Safawi dan Medjoul, serta set Royal Dates. Jenis dan berat kurma tertera pada nama setiap produk; kotak dikumpul ikut saiz supaya senang banding.',
+  },
+  {
+    q: 'Berapa lama penghantaran gift box?',
+    a: 'Lembah Klang biasanya sampai dalam 24 jam selepas pesanan disahkan; negeri lain termasuk Sabah & Sarawak 1–3 hari bekerja melalui kurier. Kos penghantaran dikira di checkout ikut poskod dan berat, dan anda terima nombor tracking bila dihantar.',
+  },
+]

@@ -17,7 +17,7 @@ export const KURMA_PAGES: { id: KurmaPageId; href: string; label: string }[] = [
   // Kedai kurma satu page (23 Okt 2026) — beli terus kurma & barang kering, tanpa buah segar.
   // Pemilik mahu Shop di tab paling kiri (23 Okt); page utama subdomain kekal gift box.
   { id: 'shop', href: '/shop', label: 'Shop' },
-  { id: 'readymade', href: '/shop#gift-box', label: 'Ready Made' },
+  { id: 'readymade', href: '/ready-made', label: 'Ready Made' },   // page sendiri sejak 14 Dis 2026 (dulu /shop#gift-box)
   { id: 'gift', href: '/', label: 'Gift Box' },
   { id: 'korporat', href: '/korporat', label: 'Korporat' },
   { id: 'borong', href: '/borong', label: 'Borong' },

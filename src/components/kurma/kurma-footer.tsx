@@ -7,6 +7,7 @@ import { kurmaPath, shopPath } from '@/lib/kurma-host'
 // studio ada baris teks kecil) — kini satu footer sama di 5 page supaya pelawat jumpa page lain.
 const LINKS = [
   { href: kurmaPath('/shop'), label: 'Shop — Beli Kurma Online' },
+  { href: kurmaPath('/ready-made'), label: 'Ready Made — Gift Box Kurma Siap Hantar' },
   { href: kurmaPath('/'), label: 'Custom Gift Box Kurma' },
   { href: kurmaPath('/korporat'), label: 'Gift Box Korporat & Agensi' },
   { href: kurmaPath('/borong'), label: 'Kurma Borong (karton)' },

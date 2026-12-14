@@ -2,7 +2,7 @@
 // di storefront, kumpul ikut SHOP_SECTIONS. Lajur dipilih = jenis Product/ProductVariant penuh
 // supaya objek boleh terus masuk useCartStore.addItem (checkout kedai baca medan yang sama).
 import { createAdminClient } from '@/lib/supabase/admin'
-import { SHOP_SECTIONS, SHOP_EXCLUDE_PRODUCT_SLUGS, type ShopProduct, type ShopSection } from '@/lib/kurma-shop'
+import { READY_MADE_SECTION, SHOP_SECTIONS, SHOP_EXCLUDE_PRODUCT_SLUGS, type ShopProduct, type ShopSection } from '@/lib/kurma-shop'
 import type { ProductVariant } from '@/types'
 
 const PRODUCT_COLS =
@@ -17,9 +17,12 @@ function sortVariants(vs: ProductVariant[]): ProductVariant[] {
     .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || Number(a.price) - Number(b.price))
 }
 
-export async function getKurmaShop(): Promise<{ sections: ShopSection[]; total: number }> {
+type SectionDef = { id: string; title: string; slugs: string[] }
+
+/** Muat produk aktif ikut definisi seksyen (dikongsi /shop & /ready-made). */
+async function loadSections(defs: SectionDef[]): Promise<{ sections: ShopSection[]; total: number }> {
   const sb = createAdminClient()
-  const slugs = SHOP_SECTIONS.flatMap(s => s.slugs)
+  const slugs = defs.flatMap(s => s.slugs)
   const { data: cats, error: e1 } = await sb.from('categories').select('id, slug').in('slug', slugs).eq('is_active', true)
   if (e1) throw e1
   const idBySlug = new Map<string, string>((cats ?? []).map((c: { id: string; slug: string }) => [c.slug, c.id]))
@@ -40,10 +43,21 @@ export async function getKurmaShop(): Promise<{ sections: ShopSection[]; total: 
     .map(p => ({ ...p, product_variants: sortVariants(p.product_variants ?? []) }))
 
   const sections: ShopSection[] = []
-  for (const s of SHOP_SECTIONS) {
+  for (const s of defs) {
     const catIds = s.slugs.map(sl => idBySlug.get(sl)).filter((x): x is string => !!x)
     const products = all.filter(p => p.category_id && catIds.includes(p.category_id))
     if (products.length) sections.push({ id: s.id, title: s.title, slug: s.slugs[0], products })
   }
   return { sections, total: sections.reduce((n, s) => n + s.products.length, 0) }
+}
+
+/** Kedai runcit kering /shop (tanpa gift box sejak 14 Dis 2026). */
+export async function getKurmaShop(): Promise<{ sections: ShopSection[]; total: number }> {
+  return loadSections(SHOP_SECTIONS)
+}
+
+/** Gift box ready made sahaja — page /ready-made (+ teaser kiraan di /shop). */
+export async function getKurmaReadyMade(): Promise<{ products: ShopProduct[]; total: number }> {
+  const { sections, total } = await loadSections([READY_MADE_SECTION])
+  return { products: sections[0]?.products ?? [], total }
 }

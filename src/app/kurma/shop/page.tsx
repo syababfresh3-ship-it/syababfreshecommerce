@@ -6,25 +6,17 @@ import { KurmaFooter } from '@/components/kurma/kurma-footer'
 import { TrustBar } from '@/components/kurma/korporat/trust-bar'
 import { ShopCard } from '@/components/kurma/shop/shop-card'
 import { ShopCartBar } from '@/components/kurma/shop/shop-cart-bar'
+import { HashRedirect } from '@/components/kurma/shop/hash-redirect'
 import { JsonLd, breadcrumbSchema, itemListSchema, faqPageSchema } from '@/components/seo/json-ld'
 import { SHOP_META, SHOP_WA_TEXT, SHOP_FAQ } from '@/lib/kurma-shop'
-import { getKurmaShop } from '@/lib/kurma-shop-data'
+import { getKurmaReadyMade, getKurmaShop } from '@/lib/kurma-shop-data'
 import { kurmaAbs, kurmaPath, shopPath } from '@/lib/kurma-host'
 
 // Kedai kurma satu page — kurma.syababfresh.my/shop (proxy rewrite → /kurma/shop).
 // Beli terus: kad → troli kedai → /cart → /checkout (guest/COD/FPX sedia ada, tiada logik order baru).
 // Data DB berubah (harga/stok) → revalidate 5 minit seperti page kategori kedai.
+// 14 Dis 2026: Gift Box Ready Made diasingkan ke /ready-made (pembeli hadiah ≠ runcit); /shop tunjuk teaser + alihkan pautan lama #gift-box.
 export const revalidate = 300
-
-/** Kumpulan seksyen Gift Box Ready Made ikut saiz kotak (ikut token saiz dalam nama; Royal Dates berasingan). */
-function giftBoxGroups<T extends { name: string }>(products: T[]): { label: string; products: T[] }[] {
-  const order = ['Kotak 100g', 'Kotak 200g', 'Kotak 500g', 'Kotak 1kg', 'Royal Dates']
-  const of = (p: T) => /royal dates/i.test(p.name) ? 'Royal Dates'
-    : /\b1kg\b/i.test(p.name) ? 'Kotak 1kg' : /\b500g\b/i.test(p.name) ? 'Kotak 500g' : /\b200g\b/i.test(p.name) ? 'Kotak 200g' : /\b100g\b/i.test(p.name) ? 'Kotak 100g' : 'Lain-lain'
-  const map = new Map<string, T[]>()
-  for (const p of products) { const k = of(p); if (!map.has(k)) map.set(k, []); map.get(k)!.push(p) }
-  return [...order, 'Lain-lain'].filter(k => map.has(k)).map(k => ({ label: k, products: map.get(k)! }))
-}
 
 const RED = '#E11D2A'
 
@@ -37,8 +29,9 @@ export const metadata: Metadata = {
 }
 
 export default async function KurmaShopPage() {
-  const { sections, total } = await getKurmaShop()
+  const [{ sections, total }, readyMade] = await Promise.all([getKurmaShop(), getKurmaReadyMade()])
   const url = kurmaAbs('/shop')
+  const readyMadeHref = kurmaPath('/ready-made')
   const allProducts = sections.flatMap(s => s.products)
 
   return (
@@ -51,6 +44,7 @@ export default async function KurmaShopPage() {
 
       {/* pb-28: ruang untuk bar troli melekat (ShopCartBar) */}
       <main className="min-h-screen bg-white pb-28">
+        <HashRedirect hash="#gift-box" to={readyMadeHref} />
         {/* Hero ringkas — satu H1 sasaran "beli kurma online", terus ke katalog */}
         <section className="max-w-5xl mx-auto px-4 pt-7 pb-6 lg:pt-10">
           <div className="inline-flex items-center text-[11px] font-bold uppercase tracking-wide text-[#E11D2A] bg-[#FDECEC] px-3 py-1 rounded-full mb-3">Kedai kurma online</div>
@@ -68,6 +62,17 @@ export default async function KurmaShopPage() {
               </a>
             ))}
           </nav>
+          {/* Gift box ready made kini page sendiri — teaser supaya pelawat runcit masih jumpa */}
+          {readyMade.total > 0 && (
+            <Link href={readyMadeHref} className="mt-4 flex items-center gap-3 rounded-2xl border border-gray-200 p-3.5 hover:border-gray-400">
+              <span className="h-10 w-10 shrink-0 grid place-items-center rounded-xl bg-[#FDECEC]" style={{ color: RED }}><Gift className="h-5 w-5" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-black text-gray-900">Gift Box Ready Made <span className="text-[12px] font-semibold text-gray-400 tabular-nums">{readyMade.total} produk</span></span>
+                <span className="block text-[12.5px] text-gray-500">Kotak hadiah kurma siap bungkus, 100g hingga 1kg — beli dari 1 kotak, harga ikut kuantiti.</span>
+              </span>
+              <ChevronRight className="h-5 w-5 text-gray-400 shrink-0" />
+            </Link>
+          )}
         </section>
 
         <TrustBar />
@@ -83,21 +88,9 @@ export default async function KurmaShopPage() {
                 <h2 className="text-[19px] font-black text-gray-900">{s.title}</h2>
                 <span className="text-[12px] text-gray-400 tabular-nums">{s.products.length} produk</span>
               </div>
-              {s.id === 'gift-box' ? (
-                // Gift box ready made: kumpulkan ikut saiz kotak supaya pelanggan banding jenis kurma pada saiz sama
-                giftBoxGroups(s.products).map(g => (
-                  <div key={g.label} className="mb-6">
-                    <h3 className="text-[14px] font-bold text-gray-700 mb-2">{g.label} <span className="text-[12px] font-semibold text-gray-400 tabular-nums">{g.products.length}</span></h3>
-                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                      {g.products.map(p => <ShopCard key={p.id} product={p} />)}
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                  {s.products.map(p => <ShopCard key={p.id} product={p} />)}
-                </div>
-              )}
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                {s.products.map(p => <ShopCard key={p.id} product={p} />)}
+              </div>
             </div>
           ))}
         </section>
