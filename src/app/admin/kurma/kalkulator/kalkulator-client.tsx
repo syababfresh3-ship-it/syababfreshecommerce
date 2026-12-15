@@ -544,7 +544,7 @@ export function KalkulatorClient({ sheet, initialQuery, saves }: { sheet: Kalkul
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead><tr className="text-[11px] uppercase tracking-wide text-gray-500 border-b border-gray-100"><th className="text-left py-1.5 pr-2 font-bold">#</th><th className="text-left py-1.5 pr-2 font-bold">Item</th><th className="text-right py-1.5 font-bold">Kotak</th><th className="text-right py-1.5 font-bold">Harga</th><th className="text-right py-1.5 font-bold">Kos/unit</th><th className="text-right py-1.5 font-bold">Margin</th><th className="py-1.5" /></tr></thead>
+              <thead><tr className="text-[11px] uppercase tracking-wide text-gray-500 border-b border-gray-100"><th className="text-left py-1.5 pr-2 font-bold">#</th><th className="text-left py-1.5 pr-2 font-bold">Item</th><th className="text-right py-1.5 pl-3 font-bold">Kotak</th><th className="text-right py-1.5 pl-3 font-bold">Harga</th><th className="text-right py-1.5 pl-3 font-bold">Kos/unit</th><th className="text-right py-1.5 pl-3 font-bold">Margin</th><th className="py-1.5" /></tr></thead>
               <tbody className="divide-y divide-gray-50 font-mono tabular-nums">
                 {live.map((x, i) => {
                   const sn = x.snap
@@ -557,10 +557,10 @@ export function KalkulatorClient({ sheet, initialQuery, saves }: { sheet: Kalkul
                         {!sn && x.ev.warning && <p className="text-[11px] text-red-700 inline-flex items-center gap-1"><AlertTriangle className="h-3 w-3" />{x.ev.warning}</p>}
                         {x.changed && x.saved && sn && <p className="text-[11px] text-amber-700">masa simpan: kos {fmtRm(x.saved.kosSeunit)} · harga {fmtRm(x.saved.selepasDiskaun)} · margin {x.saved.marginPct.toFixed(1)}%</p>}
                       </td>
-                      <td className="py-1.5 text-right align-top">{sn ? fmtN(sn.qty) : '—'}</td>
-                      <td className="py-1.5 text-right align-top font-semibold text-gray-900">{sn ? sn.selepasDiskaun.toFixed(2) : '—'}</td>
-                      <td className="py-1.5 text-right align-top text-gray-500">{sn ? sn.kosSeunit.toFixed(2) : '—'}</td>
-                      <td className={`py-1.5 text-right align-top font-semibold ${sn ? (sn.marginCukup ? 'text-green-700' : sn.marginPct < MIN_MARGIN_FLOOR_PCT ? 'text-red-700' : 'text-amber-700') : 'text-gray-400'}`}>{sn ? `${sn.marginPct.toFixed(1)}%` : '—'}</td>
+                      <td className="py-1.5 pl-3 text-right align-top">{sn ? fmtN(sn.qty) : '—'}</td>
+                      <td className="py-1.5 pl-3 text-right align-top font-semibold text-gray-900">{sn ? sn.selepasDiskaun.toFixed(2) : '—'}</td>
+                      <td className="py-1.5 pl-3 text-right align-top text-gray-500">{sn ? sn.kosSeunit.toFixed(2) : '—'}</td>
+                      <td className={`py-1.5 pl-3 text-right align-top font-semibold ${sn ? (sn.marginCukup ? 'text-green-700' : sn.marginPct < MIN_MARGIN_FLOOR_PCT ? 'text-red-700' : 'text-amber-700') : 'text-gray-400'}`}>{sn ? `${sn.marginPct.toFixed(1)}%` : '—'}</td>
                       <td className="py-1.5 pl-2 align-top">
                         <div className="flex justify-end gap-1">
                           <button type="button" onClick={() => openItem(x.it)} className={btnTiny} title="Buka dalam kalkulator untuk ubah"><FolderOpen className="h-3.5 w-3.5" />Buka</button>
@@ -575,10 +575,10 @@ export function KalkulatorClient({ sheet, initialQuery, saves }: { sheet: Kalkul
                 <tr className="border-t border-gray-200 font-mono tabular-nums">
                   <td />
                   <td className="py-2 font-sans font-bold text-gray-900">Jumlah pesanan<span className="block text-[11px] font-normal text-gray-500">jualan {fmtRm(combined.jualan)}{combined.delivery ? ` + delivery ${fmtRm(combined.delivery)}` : ''} · komisyen {fmtRm(r2(combined.komisyen + combined.komisyenSale))} · fi {fmtRm(combined.fi)}</span></td>
-                  <td className="py-2 text-right font-bold text-gray-900">{fmtN(combined.qty)}</td>
-                  <td className="py-2 text-right font-bold text-gray-900">{fmtRm(combined.pelangganBayar)}</td>
-                  <td className="py-2 text-right text-gray-500">{fmtRm(combined.kos)}</td>
-                  <td className={`py-2 text-right font-black ${marginTone(combined.marginPct, inputs.marginSasaranPct)}`}>{combined.marginPct.toFixed(1)}%</td>
+                  <td className="py-2 pl-3 text-right font-bold text-gray-900">{fmtN(combined.qty)}</td>
+                  <td className="py-2 pl-3 text-right font-bold text-gray-900">{fmtRm(combined.pelangganBayar)}</td>
+                  <td className="py-2 pl-3 text-right text-gray-500">{fmtRm(combined.kos)}</td>
+                  <td className={`py-2 pl-3 text-right font-black ${marginTone(combined.marginPct, inputs.marginSasaranPct)}`}>{combined.marginPct.toFixed(1)}%</td>
                   <td className="py-2 pl-2 text-right font-bold text-gray-900 whitespace-nowrap">untung {fmtRm(combined.baki)}</td>
                 </tr>
               </tfoot>

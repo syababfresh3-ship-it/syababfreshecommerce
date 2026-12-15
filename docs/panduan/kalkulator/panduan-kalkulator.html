@@ -1,0 +1,162 @@
+<!doctype html><html lang="ms"><head><meta charset="utf-8"><title>Panduan Kalkulator Custom Gift — Team Sale</title>
+<style>
+@page { size: A4; margin: 16mm 14mm 16mm 14mm; }
+:root { --ink:#111827; --muted:#6b7280; --line:#e5e7eb; --soft:#f3f4f6; --red:#b91c1c; --amber:#b45309; --green:#15803d; }
+* { box-sizing: border-box; }
+body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); font-size: 11.5pt; line-height: 1.45; margin:0; }
+h1 { font-size: 24pt; margin: 0 0 4px; letter-spacing:-0.3px; }
+h2 { font-size: 15pt; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1.5px solid var(--ink); break-after: avoid; }
+h3 { font-size: 12.5pt; margin: 14px 0 6px; break-after: avoid; }
+p { margin: 0 0 8px; }
+.sub { color: var(--muted); font-size: 10.5pt; }
+ol, ul { margin: 0 0 8px 20px; padding: 0; }
+li { margin: 0 0 4px; }
+.steps li { margin-bottom: 7px; }
+figure { margin: 10px 0 14px; break-inside: avoid; }
+figcaption { font-size: 9.5pt; color: var(--muted); margin-top: 4px; line-height:1.3; }
+.wide { width: 100%; max-width: 128mm; margin: 0 auto; border: 1px solid var(--line); border-radius: 8px; display:block; }
+.full { max-width: 100%; }
+.row { display:flex; gap: 10px; align-items: flex-start; break-inside: avoid; margin: 10px 0 14px; }
+.row figure { flex:1; min-width:0; margin:0; }
+.half { max-width: 100%; }
+.callout { border-left: 3px solid var(--ink); background: var(--soft); padding: 8px 12px; margin: 10px 0; break-inside: avoid; }
+.warn { border-left-color: var(--red); }
+table { width:100%; border-collapse: collapse; font-size: 10.5pt; margin: 6px 0 10px; }
+tr { break-inside: avoid; }
+th, td { text-align:left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+th { font-size: 9.5pt; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.kbd { font-weight:700; }
+.g { color: var(--green); font-weight:700; } .a { color: var(--amber); font-weight:700; } .r { color: var(--red); font-weight:700; }
+.pb { break-before: page; }
+.foot { color: var(--muted); font-size: 9pt; margin-top: 24px; border-top: 1px solid var(--line); padding-top: 8px; }
+</style></head><body>
+
+<h1>Panduan Kalkulator Custom Gift</h1>
+<p class="sub">SyababFresh · Admin › GIFT STUDIO › Kalkulator Gift · shop.syababfresh.my/admin/kurma/kalkulator · versi 14 Dis 2026 · untuk team sale</p>
+
+<div class="callout">
+<b>Tiga perkara paling penting.</b> (1) Harga cadangan ialah <b>harga buka</b> (margin 30%). Pelanggan minta kurang boleh turun, tetapi <b>jangan sekali-kali bawah had merah 20%</b>. (2) Pelanggan nak beberapa jenis? <b>Tambah ke senarai</b> setiap satu, kemudian satu sebut harga. (3) <b>Simpan dahulu</b> sebelum buat sebut harga supaya kos dan untung tersimpan dan sebut harga terpaut.
+</div>
+
+<h2>1. Buka kalkulator dan kenal bahagiannya</h2>
+<p>Dalam Admin, menu kiri <span class="kbd">GIFT STUDIO › Kalkulator Gift</span>. Page ini kira harga custom gift box kurma sama seperti tab Sheet "Kalkulator Harga Giftbox", tetapi setiap orang ada kiraan sendiri.</p>
+<figure><img class="wide" src="fig/01-atas.jpg" alt="Bahagian atas page kalkulator"><figcaption>Bahagian atas: sumber Sheet (harga &amp; kos master), kad Simpanan, pilihan mod Ikut Sheet / Kiraan bebas, borang di kiri dan harga cadangan di kanan.</figcaption></figure>
+<table>
+<tr><th>Bahagian</th><th>Fungsi</th></tr>
+<tr><td>Sumber Sheet</td><td>Harga katalog dan kos master datang dari Google Sheet. Tekan <span class="kbd">Tarik dari Sheet</span> hanya bila pemilik beritahu harga di Sheet dah berubah.</td></tr>
+<tr><td>Simpanan</td><td>Kiraan yang pernah disimpan oleh semua team. Klik untuk sambung. Cari ikut nama pelanggan atau nombor sebut harga.</td></tr>
+<tr><td>Ikut Sheet / Kiraan bebas</td><td>Ikut Sheet untuk gift box biasa (kurma × berat × kuantiti). Kiraan bebas untuk pakej pelik: kotak lain, kacang, dried fruit.</td></tr>
+<tr><td>1 · Butiran pesanan</td><td>Borang input. Medan jarang guna dilipat dalam <span class="kbd">Lanjutan</span>.</td></tr>
+<tr><td>2 · Harga cadangan</td><td>Harga sekotak, lencana margin, pecahan jualan, komisyen, kos, baki untung.</td></tr>
+<tr><td>3 · Senarai item</td><td>Kumpul beberapa jenis untuk satu sebut harga, simpan dan kemaskini.</td></tr>
+</table>
+
+<h2>2. Langkah 1 — Kira satu jenis gift box</h2>
+<ol class="steps">
+<li>Isi <b>Pelanggan / rujukan</b> (nama syarikat dan majlis). Ia muncul dalam keterangan sebut harga.</li>
+<li>Pilih <b>Kurma</b> dan <b>Berat</b> (100g, 200g, 500g).</li>
+<li>Taip <b>Kuantiti kotak</b>. Tier harga dipilih automatik: kuantiti kecil 50 / 100 / 200, pukal 500 / 1,000 / 2,000. Kuantiti antara tier guna tier di bawahnya (300 kotak pakai harga tier 200). Minimum 50 kotak.</li>
+<li>Jika ada: <b>Diskaun pelanggan</b>, <b>Caj delivery</b> yang dicaj kepada pelanggan, dan <b>sticker logo</b> (minimum 100 keping, tambah RM0.50 sekotak).</li>
+</ol>
+<figure><img class="wide" src="fig/02-hasil.jpg" alt="Borang dan hasil kiraan"><figcaption>Contoh: Ajwa AA 200g × 300 kotak. Tier 200, harga cadangan RM19.50, lencana hijau MARGIN MENCUKUPI, margin 61.3%, baki untung RM3,585.00.</figcaption></figure>
+<h3>Cara baca hasil</h3>
+<table>
+<tr><th>Baris</th><th>Maksud</th></tr>
+<tr><td>Harga katalog + sticker</td><td>Harga tier dari Sheet, campur RM0.50 jika sticker.</td></tr>
+<tr><td>Cadangan jual / kotak</td><td>Harga yang anda beri kepada pelanggan (harga buka).</td></tr>
+<tr><td>Minimum untuk margin 30%</td><td>Harga sekotak paling rendah yang masih capai sasaran 30%.</td></tr>
+<tr><td>Had merah syarikat 20%</td><td><b>Harga paling rendah dibenarkan.</b> Jangan bawah ini walau apa pun.</td></tr>
+<tr><td>Jualan, komisyen, fi, kos</td><td>Pecahan untuk satu pesanan. Komisyen team sale 2% dikira automatik atas jualan selepas diskaun.</td></tr>
+<tr><td>Baki untung &amp; Margin</td><td>Untung bersih pesanan dan peratusnya berbanding jumlah pelanggan bayar.</td></tr>
+</table>
+
+<h2>3. Langkah 2 — Pelanggan minta harga lebih rendah</h2>
+<p>Taip harga yang pelanggan minta dalam <b>Harga manual / kotak</b>. Lencana di sebelah harga terus bertukar warna:</p>
+<ul>
+<li><span class="g">HIJAU · MARGIN MENCUKUPI</span> — margin capai sasaran 30%. Selamat hantar.</li>
+<li><span class="a">AMBER · BAWAH SASARAN 30%</span> — bawah sasaran tetapi masih atas had 20%. Boleh hantar kalau perlu untuk tutup deal, maklumkan pemilik untuk deal besar.</li>
+<li><span class="r">MERAH · BAWAH HAD MINIMUM 20%</span> — <b>jangan hantar</b>. Naikkan ke harga "paling rendah" yang ditunjukkan dalam amaran.</li>
+</ul>
+<div class="row"><figure><img class="wide half" src="fig/04-amber.jpg" alt="Lencana amber"><figcaption>Harga manual RM10.00 untuk Ajwa AA 200g: margin 26.4%, amber BAWAH SASARAN 30%. Amaran cadangkan naikkan ke RM10.53.</figcaption></figure><figure><img class="wide half" src="fig/05-merah.jpg" alt="Lencana merah"><figcaption>Harga manual RM9.00: margin 18.4%, merah BAWAH HAD MINIMUM 20%. Paling rendah dibenarkan RM9.18 sekotak.</figcaption></figure></div>
+<div class="callout warn"><b>Peraturan had merah.</b> Had 20% tetap untuk semua orang dan tidak boleh diubah dalam kalkulator. Kalau pelanggan tetap mahu bawah had, rujuk pemilik sebelum beri apa-apa harga.</div>
+
+<h2>4. Lanjutan — bila perlu sahaja</h2>
+<p>Tekan <span class="kbd">Lanjutan</span> di bawah borang. Nilai semasa sentiasa tertulis pada tajuknya walaupun tertutup.</p>
+<figure><img class="wide" src="fig/03-lanjutan.jpg" alt="Bahagian Lanjutan"><figcaption>Lanjutan: komisyen ejen luar, komisyen team sale (lalai 2%), fi jualan produk, margin sasaran (lalai 30%), kos kurma baharu RM/kg. Di bawahnya: Kos baharu seunit dan Kos tetap / pesanan.</figcaption></figure>
+<table>
+<tr><th>Medan</th><th>Bila guna</th></tr>
+<tr><td>Komisyen ejen (%)</td><td>Ada ejen luar yang bawa pelanggan. Dikira atas jualan produk selepas diskaun, tiada komisyen atas delivery.</td></tr>
+<tr><td>Komisyen team sale (%)</td><td>Lalai 2%. Jangan ubah kecuali diarahkan.</td></tr>
+<tr><td>Fi jualan produk (%)</td><td>Fi platform atau fi lain atas jualan bersih.</td></tr>
+<tr><td>Margin minimum sasaran (%)</td><td>Lalai 30% (harga buka). Boleh turun untuk tengok harga minimum pada sasaran lain, tetapi had merah 20% kekal.</td></tr>
+<tr><td>Kos kurma baharu (RM/kg)</td><td>Pemilik beritahu kos kurma naik. Kalkulator kira semula kos sekotak ikut gram.</td></tr>
+<tr><td>Kos baharu seunit</td><td>Kotak, ziplock, upah, sticker dan lain-lain jika berbeza dari master.</td></tr>
+<tr><td>Kos tetap / pesanan</td><td>Design, kos penghantaran sebenar kita, operasi lain. Sekali bagi satu pesanan.</td></tr>
+</table>
+
+<h2>5. Langkah 3 — Beberapa jenis dalam satu sebut harga</h2>
+<ol class="steps">
+<li>Kira jenis pertama seperti biasa, tekan <span class="kbd">Tambah ke senarai</span>.</li>
+<li>Tukar kurma, berat atau kuantiti untuk jenis kedua, tekan <span class="kbd">Tambah sebagai item baharu</span>. Ulang untuk jenis seterusnya.</li>
+<li>Kad <b>3 · Senarai item</b> tunjuk setiap item (kotak, harga, kos/unit, margin) dan <b>Jumlah pesanan</b> dengan margin gabungan.</li>
+<li>Nak ubah satu item? Tekan <span class="kbd">Buka</span>, ubah di borang, kemudian <span class="kbd">Kemaskini item #n</span>. Tekan ikon tong untuk buang.</li>
+</ol>
+<figure><img class="wide" src="fig/07-senarai.jpg" alt="Senarai item"><figcaption>Tiga jenis untuk satu pelanggan: Ajwa AA 200g × 300, Safawi A 100g × 100, Mariami AA 500g × 50. Jumlah 450 kotak, jualan RM8,955.00, margin gabungan 60.4%.</figcaption></figure>
+<div class="callout"><b>Caj delivery letak pada satu item sahaja.</b> Jumlah pesanan campur delivery setiap item. Kalau diisi pada setiap item, delivery jadi berganda.</div>
+<p><b>Pelanggan hanya mahu pilih satu daripada beberapa jenis?</b> Jangan letak semua dalam satu sebut harga (jumlahnya akan dicampur). Guna pautan kecil <span class="kbd">Sebut harga item ini sahaja</span> untuk setiap pilihan.</p>
+
+<h2>6. Langkah 4 — Simpan, sambung esok</h2>
+<ol class="steps">
+<li>Isi <b>Nama simpanan</b> (nama pelanggan atau projek), tekan <span class="kbd">Simpan senarai</span>. Kalau senarai kosong, kiraan semasa disimpan sebagai satu item.</li>
+<li>Simpanan merekod <b>kos, harga dan margin pada masa simpan</b>. Walaupun harga Sheet berubah kemudian, anda masih nampak angka asal.</li>
+<li>Esok: buka dari kad <b>Simpanan</b> di atas page (atau pautan yang disalin). Item pertama terus masuk kalkulator.</li>
+<li>Ada pertukaran? <span class="kbd">Buka</span> item, ubah, <span class="kbd">Kemaskini item #n</span>, kemudian <span class="kbd">Kemaskini</span>. Versi lama kekal dalam <b>Sejarah kemaskini</b>; tekan <span class="kbd">Muat versi ini</span> untuk tengok semula.</li>
+<li>Kalau Sheet ditarik semula selepas simpanan, page tunjuk banner dan baris yang berubah tulis "masa simpan: …". Tekan Kemaskini untuk simpan angka semasa.</li>
+</ol>
+<div class="row"><figure><img class="wide half" src="fig/08-simpanan-atas.jpg" alt="Kad Simpanan"><figcaption>Selepas simpan, kiraan muncul dalam kad Simpanan di atas page untuk semua team, dengan bilangan item, jualan, kos, margin, masa dan nama penyimpan.</figcaption></figure><figure><img class="wide half" src="fig/09-sejarah.jpg" alt="Simpanan dikemaskini dengan sejarah"><figcaption>Selepas Kemaskini (item 1 ditukar 300 → 500 kotak): status Disimpan, butang Kemaskini / Simpan sebagai baharu / Padam, dan Sejarah kemaskini dengan versi lama.</figcaption></figure></div>
+
+<h2>7. Langkah 5 — Buat sebut harga</h2>
+<ol class="steps">
+<li>Pastikan sudah <b>Simpan</b> (supaya nombor sebut harga nanti terpaut pada simpanan).</li>
+<li>Tekan <span class="kbd">Buat sebut harga (semua item)</span>. Editor Sebut Harga terbuka dengan setiap item sebagai satu baris dan caj penghantaran sebagai caj tambahan.</li>
+<li>Pilih <b>klien</b> (wajib, tekan <span class="kbd">Add New Client</span> jika belum ada), semak terma, kemudian <span class="kbd">Save As Draft</span> atau <span class="kbd">Save &amp; Continue</span> untuk keluarkan.</li>
+<li>Bila dikeluarkan, nombor sebut harga muncul pada simpanan dan dalam kad Simpanan.</li>
+</ol>
+<figure><img class="wide full" src="fig/11-editor.jpg" alt="Editor sebut harga"><figcaption>Editor sebut harga pra-isi: tiga baris item (nama, keterangan, kuantiti, kadar) dan caj penghantaran RM80.00. Jumlah RM9,105.00.</figcaption></figure>
+
+<h2>8. Kiraan bebas — pakej yang tiada dalam Sheet</h2>
+<p>Pelanggan mahu kotak jenis lain, isi kacang atau dried fruit, atau gabungan dua kurma? Tekan <span class="kbd">Kiraan bebas</span>.</p>
+<ol class="steps">
+<li>Senaraikan <b>setiap kos seunit</b> seperti kiraan WhatsApp: kotak, setiap isi, bekas, upah. Tekan <span class="kbd">Tambah baris</span> untuk bahan lain.</li>
+<li>Untuk kurma, guna <b>Kurma dari master</b>: pilih jenis dan gram, tekan Tambah. Kos dikira dari RM/kg Sheet.</li>
+<li>Harga cadangan diterbitkan daripada <b>margin sasaran</b> (lalai 30%) dan dibundarkan naik ke RM0.10. Had merah 20% tetap terpakai.</li>
+</ol>
+<figure><img class="wide" src="fig/10-bebas.jpg" alt="Kiraan bebas"><figcaption>Contoh: kotak premium RM9.00 + Ajwa VIP 150g RM5.85 + Safawi 100g RM2.70 + kacang pistachio RM3.20 = kos RM20.75 sekotak. 470 kotak, harga cadangan RM30.60, margin 30.2%.</figcaption></figure>
+
+<h2>9. Salin dan kongsi</h2>
+<table>
+<tr><th>Butang</th><th>Untuk siapa</th></tr>
+<tr><td>Salin untuk pelanggan</td><td>Ringkasan tanpa kos dan margin. Selamat tampal ke WhatsApp pelanggan.</td></tr>
+<tr><td>Salin ringkasan dalaman</td><td>Ada kos, komisyen dan margin. <b>Hanya untuk pemilik dan team.</b></td></tr>
+<tr><td>Salin ringkasan senarai</td><td>Ringkasan semua item dengan kos dan margin gabungan. Dalaman sahaja.</td></tr>
+<tr><td>Salin pautan / Salin pautan simpanan</td><td>Pautan kiraan semasa atau simpanan untuk rakan sekerja (perlu log masuk admin).</td></tr>
+</table>
+
+<h2>10. Buat dan jangan</h2>
+<table>
+<tr><th>Buat</th><th>Jangan</th></tr>
+<tr><td>Simpan dulu, baru buat sebut harga.</td><td>Hantar harga bila lencana merah.</td></tr>
+<tr><td>Buka semula simpanan sebelum sambung deal lama — kos mungkin dah berubah.</td><td>Guna angka dari screenshot lama tanpa semak semula.</td></tr>
+<tr><td>Letak caj delivery pada satu item sahaja.</td><td>Tampal ringkasan dalaman kepada pelanggan.</td></tr>
+<tr><td>Tekan Tarik dari Sheet bila pemilik beritahu harga berubah.</td><td>Ubah komisyen team sale atau tarik Sheet sesuka hati.</td></tr>
+</table>
+
+<h2>11. Soalan lazim</h2>
+<p><b>Kenapa harga cadangan lebih tinggi daripada dulu?</b> Sasaran lalai kini 30% supaya ada ruang bila pelanggan tawar. Harga katalog Sheet tidak berubah.</p>
+<p><b>Kuantiti 300 kotak tapi tier tulis 200?</b> Betul. Kuantiti antara tier guna harga tier di bawahnya. 500 kotak baru masuk tier pukal.</p>
+<p><b>Kurma yang saya pilih tiada 500g?</b> Semua 9 kurma kini ada 100g, 200g dan 500g. Kalau tiada, Sheet belum ditarik; maklumkan pemilik.</p>
+<p><b>Senarai item hilang bila saya kembali dari editor?</b> Senarai yang belum disimpan dipulihkan automatik dalam tab yang sama. Untuk selamat, Simpan sebelum buat sebut harga.</p>
+<p><b>Boleh padam simpanan?</b> Boleh, tekan Padam dua kali. Sebut harga yang dah dibuat tidak terpadam.</p>
+
+<p class="foot">Panduan Kalkulator Custom Gift · SyababFresh · 14 Dis 2026. Harga dalam contoh ikut Sheet pada tarikh itu dan boleh berubah.</p>
+</body></html>
