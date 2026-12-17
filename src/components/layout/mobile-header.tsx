@@ -18,6 +18,7 @@ const backPages: Record<string, { title: string; back: string }> = {
   '/notifications':  { title: 'Notifikasi',         back: '/' },
   '/affiliate':      { title: 'Dashboard Affiliate', back: '/profile' },
   '/jadi-affiliate': { title: 'Sertai Affiliate',    back: '/' },
+  '/jadi-ejen':      { title: 'Program Affiliate',   back: '/profile' },
   '/wishlist':       { title: 'Senarai Simpan',      back: '/profile' },
 }
 

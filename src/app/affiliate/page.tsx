@@ -6,6 +6,7 @@ import { StoreLayout } from '@/components/layout/store-layout'
 import { redirect } from 'next/navigation'
 import { lpPublicUrl } from '@/lib/lp-host'
 import { SHOP_ORIGIN } from '@/lib/kurma-host'
+import { affSourceLabel, inferClickSource } from '@/lib/affiliate-attribution'
 import { AffiliateDashboard, type AffDashboardData, type AffAttrRow, type AffWithdrawal } from './affiliate-dashboard'
 
 // Dashboard affiliate — model produk-link (migration 139) + klik/tahan/RPC (migration 165).
@@ -44,8 +45,12 @@ async function getAffiliateData(): Promise<Loaded> {
     db.from('affiliate_withdrawals').select('id, amount, bank_name, bank_account, account_name, status, requested_at, processed_at, admin_note').eq('affiliate_id', user.id).order('requested_at', { ascending: false }),
     db.from('products').select('id, slug, name, affiliate_pct, image_url, price').gt('affiliate_pct', 0).eq('is_active', true).eq('show_in_storefront', true).order('name'),
     db.from('landing_pages').select('slug, title, host').eq('is_active', true).order('updated_at', { ascending: false }).limit(40),
-    db.from('affiliate_clicks').select('id, scope, product_id, lp_slug, created_at').eq('affiliate_id', user.id).gte('created_at', since90).order('created_at', { ascending: false }).limit(5000),
+    db.from('affiliate_clicks').select('id, scope, product_id, lp_slug, created_at, source, referrer, device').eq('affiliate_id', user.id).gte('created_at', since90).order('created_at', { ascending: false }).limit(5000),
   ])
+  // Lajur sumber klik (migration 188) belum ada → baca semula tanpa lajur itu supaya statistik klik tak hilang.
+  const clickRows = clickRes.error
+    ? (await db.from('affiliate_clicks').select('id, scope, product_id, lp_slug, created_at').eq('affiliate_id', user.id).gte('created_at', since90).order('created_at', { ascending: false }).limit(5000)).data
+    : clickRes.data
 
   const profile = profileRes.data
   if (!profile?.is_affiliate) return { ok: false, reason: 'not_affiliate' }
@@ -79,7 +84,8 @@ async function getAffiliateData(): Promise<Loaded> {
   const lastStart = klMonthStart(-1)
   const tOf = (iso: string | null) => (iso ? new Date(iso).getTime() : 0)
 
-  const clicks = (clickRes.data ?? []) as { id: string; scope: string | null; product_id: string | null; lp_slug: string | null; created_at: string }[]
+  type ClickRow = { id: string; scope: string | null; product_id: string | null; lp_slug: string | null; created_at: string; source?: string | null; referrer?: string | null; device?: string | null }
+  const clicks = (clickRows ?? []) as ClickRow[]
   const since30ms = now - 30 * DAY
   const distinctOrders = (rows: AffAttrRow[]) => new Set(rows.map(a => orderKey.get(a.id) ?? a.id)).size
 
@@ -104,6 +110,25 @@ async function getAffiliateData(): Promise<Loaded> {
     }
   })
 
+  // Sumber klik (migration 188): saluran ?src= / hos perujuk / peranti → "dari mana klik datang".
+  const prodNameById = new Map((prodRes.data ?? []).map(p => [p.id as string, p.name as string]))
+  const lpTitleBySlug = new Map((lpRes.data ?? []).map(l => [l.slug as string, ((l.title as string) || l.slug) as string]))
+  const targetOf = (c: ClickRow) =>
+    c.lp_slug ? `Promo: ${lpTitleBySlug.get(c.lp_slug) ?? c.lp_slug}`
+    : c.product_id ? (prodNameById.get(c.product_id) ?? c.scope ?? 'Produk')
+    : c.scope && c.scope !== '*' ? c.scope : 'Kedai'
+  const srcCounts = new Map<string, number>()
+  for (const c of clicks) {
+    if (tOf(c.created_at) < since30ms) continue
+    const k = inferClickSource(c.source, c.referrer)
+    srcCounts.set(k, (srcCounts.get(k) ?? 0) + 1)
+  }
+  const sources30 = [...srcCounts].map(([key, count]) => ({ key, label: affSourceLabel(key), count })).sort((a, b) => b.count - a.count)
+  const recentClicks = clicks.slice(0, 20).map(c => ({
+    id: c.id, at: c.created_at, target: targetOf(c),
+    source: affSourceLabel(inferClickSource(c.source, c.referrer)), device: c.device ?? null,
+  }))
+
   return {
     ok: true,
     data: {
@@ -125,6 +150,8 @@ async function getAffiliateData(): Promise<Loaded> {
       withdrawals,
       products,
       lps,
+      sources30,
+      recentClicks,
       shopOrigin: SHOP_ORIGIN,
       nowMs: now,
     },
@@ -133,7 +160,8 @@ async function getAffiliateData(): Promise<Loaded> {
 
 export default async function AffiliatePage() {
   const res = await getAffiliateData()
-  if (!res.ok) redirect(res.reason === 'login' ? '/login?redirect=/affiliate' : '/loyalty')
+  // Bukan affiliate → page mohon (dulu /loyalty — pelanggan tak jumpa program ini).
+  if (!res.ok) redirect(res.reason === 'login' ? '/login?redirect=/affiliate' : '/jadi-ejen')
   return (
     <StoreLayout>
       <AffiliateDashboard data={res.data} />

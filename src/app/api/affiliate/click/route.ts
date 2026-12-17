@@ -3,15 +3,16 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { rateLimitDb } from '@/lib/rate-limit-db'
 import { safeClientIp } from '@/lib/order-guard'
-import { normalizeAffCode } from '@/lib/affiliate-attribution'
+import { normalizeAffCode, normalizeAffSource } from '@/lib/affiliate-attribution'
 
 // POST /api/affiliate/click — rekod klik pautan affiliate (?aff=KOD) di pelayan.
 // Pulangkan { id } yang klien simpan & hantar bersama order → pelayan sahkan tetingkap
 // 30 hari ikut masa klik DI SINI (bukan localStorage). Juga asas kiraan klik & kadar
 // tukaran di dashboard affiliate. Best-effort: ralat → { ok:false } senyap, tak sekat page.
-// Migration 165.
+// Migration 165; + sumber klik (src / hos perujuk / peranti) migration 188.
 
 const SCOPE_RE = /^(\*|lp:[a-z0-9-]{1,100}|[a-z0-9-]{1,100})$/
+const HOST_RE = /^[a-z0-9.-]{1,100}$/
 
 export async function POST(request: Request) {
   const ip = safeClientIp(request)
@@ -23,6 +24,17 @@ export async function POST(request: Request) {
   if (!code) return NextResponse.json({ ok: false, error: 'Kod tidak sah' }, { status: 400 })
   const scope: string = typeof body?.scope === 'string' && SCOPE_RE.test(body.scope) ? body.scope : '*'
   const path: string | null = typeof body?.path === 'string' ? body.path.slice(0, 200) : null
+
+  // Sumber klik (migration 188): saluran ?src= + hos perujuk (bukan hos kita sendiri) + peranti.
+  const source = normalizeAffSource(body?.src)
+  let referrer: string | null = null
+  if (typeof body?.ref === 'string') {
+    const h = body.ref.trim().toLowerCase().replace(/^www\./, '').slice(0, 100)
+    const own = (() => { try { return new URL(request.url).hostname.toLowerCase() } catch { return '' } })()
+    if (HOST_RE.test(h) && h !== own && !h.endsWith('.syababfresh.my') && h !== 'syababfresh.my') referrer = h
+  }
+  const user_agent = (request.headers.get('user-agent') ?? '').slice(0, 200) || null
+  const device = user_agent ? (/iphone|ipad|ipod|android|mobile/i.test(user_agent) ? 'mobile' : 'desktop') : null
 
   const sb = createAdminClient()
   const { data: aff } = await sb
@@ -62,12 +74,12 @@ export async function POST(request: Request) {
     if (dup?.id) return NextResponse.json({ ok: true, id: dup.id, dedupe: true })
   }
 
-  const user_agent = (request.headers.get('user-agent') ?? '').slice(0, 200) || null
-  const { data: row, error } = await sb
-    .from('affiliate_clicks')
-    .insert({ affiliate_id: aff.id, code, scope, path, product_id, lp_slug, ip_hash, user_agent })
-    .select('id')
-    .single()
-  if (error || !row) return NextResponse.json({ ok: false }, { status: 200 })
-  return NextResponse.json({ ok: true, id: row.id })
+  const base = { affiliate_id: aff.id, code, scope, path, product_id, lp_slug, ip_hash, user_agent }
+  let ins = await sb.from('affiliate_clicks').insert({ ...base, source, referrer, device }).select('id').single()
+  // Migration 188 belum dijalankan (lajur sumber tiada) → simpan tanpa lajur itu supaya klik tak hilang.
+  if (ins.error && (ins.error.code === '42703' || ins.error.code === 'PGRST204')) {
+    ins = await sb.from('affiliate_clicks').insert(base).select('id').single()
+  }
+  if (ins.error || !ins.data) return NextResponse.json({ ok: false }, { status: 200 })
+  return NextResponse.json({ ok: true, id: ins.data.id })
 }

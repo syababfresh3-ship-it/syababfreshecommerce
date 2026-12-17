@@ -78,3 +78,47 @@ export function readLpAff(slug: string): AffPayload | null {
   const m = readMap()
   return toPayload(m[`lp:${slug}`]) ?? toPayload(m['*'])
 }
+
+// ── Sumber klik (migration 188) ──────────────────────────────────────────────
+// Affiliate pilih saluran masa kongsi → pautan dapat ?src=<key>; capture hantar ke
+// /api/affiliate/click bersama hos perujuk. Dashboard tunjuk "dari mana klik datang".
+export const AFF_SOURCES: { key: string; label: string }[] = [
+  { key: 'wa', label: 'WhatsApp' },
+  { key: 'fb', label: 'Facebook' },
+  { key: 'ig', label: 'Instagram' },
+  { key: 'tiktok', label: 'TikTok' },
+  { key: 'tg', label: 'Telegram' },
+  { key: 'x', label: 'X' },
+  { key: 'lain', label: 'Lain-lain' },
+]
+const SOURCE_RE = /^[a-z0-9_-]{1,20}$/
+const OTHER_SOURCE_LABEL: Record<string, string> = {
+  direct: 'Terus / tanpa perujuk', google: 'Google', youtube: 'YouTube', web: 'Laman lain',
+}
+
+/** Normalisasi ?src= dari URL / badan permintaan; null jika bukan bentuk yang sah. */
+export function normalizeAffSource(v: unknown): string | null {
+  if (typeof v !== 'string') return null
+  const s = v.trim().toLowerCase().slice(0, 20)
+  return SOURCE_RE.test(s) ? s : null
+}
+
+/** Saluran klik: ?src= diutamakan; tanpa itu teka dari hos perujuk; tiada perujuk = 'direct'. */
+export function inferClickSource(source: string | null | undefined, referrer: string | null | undefined): string {
+  if (source) return source
+  const h = (referrer ?? '').toLowerCase()
+  if (!h) return 'direct'
+  if (/facebook\.com|fb\.com|messenger\.com/.test(h)) return 'fb'
+  if (/instagram\.com/.test(h)) return 'ig'
+  if (/tiktok\.com/.test(h)) return 'tiktok'
+  if (/whatsapp\.com|wa\.me/.test(h)) return 'wa'
+  if (/(^|\.)t\.me$|telegram/.test(h)) return 'tg'
+  if (/twitter\.com|(^|\.)x\.com$|(^|\.)t\.co$/.test(h)) return 'x'
+  if (/google\./.test(h)) return 'google'
+  if (/youtube\.com|youtu\.be/.test(h)) return 'youtube'
+  return 'web'
+}
+
+export function affSourceLabel(key: string): string {
+  return AFF_SOURCES.find(s => s.key === key)?.label ?? OTHER_SOURCE_LABEL[key] ?? key
+}

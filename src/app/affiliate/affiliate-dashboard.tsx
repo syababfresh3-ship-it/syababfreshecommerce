@@ -8,8 +8,9 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import {
   Wallet, Copy, Check, Share2, ChevronDown, ChevronUp, MousePointerClick, ShoppingBag,
-  Percent, CalendarDays, Link2, ClipboardList, BookOpen, Landmark,
+  Percent, CalendarDays, Link2, ClipboardList, BookOpen, Landmark, Megaphone,
 } from 'lucide-react'
+import { AFF_SOURCES } from '@/lib/affiliate-attribution'
 
 export type AffAttrRow = {
   id: string
@@ -36,6 +37,9 @@ export type AffWithdrawal = {
 }
 export type AffLinkProduct = { slug: string; name: string; pct: number; imageUrl: string | null; price: number; clicks: number; orders: number; amount: number }
 export type AffLinkLp = { slug: string; title: string; url: string; clicks: number; orders: number; amount: number }
+// Sumber klik (migration 188): saluran ?src= / hos perujuk → label; klik terkini dengan sasaran & peranti.
+export type AffClickSource = { key: string; label: string; count: number }
+export type AffRecentClick = { id: string; at: string; target: string; source: string; device: string | null }
 export type AffDashboardData = {
   name: string | null
   code: string
@@ -55,6 +59,8 @@ export type AffDashboardData = {
   withdrawals: AffWithdrawal[]
   products: AffLinkProduct[]
   lps: AffLinkLp[]
+  sources30: AffClickSource[]
+  recentClicks: AffRecentClick[]
   shopOrigin: string
   nowMs: number
 }
@@ -70,6 +76,12 @@ function dt(iso: string | null | undefined): string {
   const t = new Date(iso).getTime(); if (!Number.isFinite(t)) return '—'
   const d = new Date(t + 8 * 3600_000)
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+}
+// Tarikh + masa Malaysia untuk senarai klik terkini.
+function dtm(iso: string): string {
+  const t = new Date(iso).getTime(); if (!Number.isFinite(t)) return '—'
+  const d = new Date(t + 8 * 3600_000)
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
 }
 
 function statusOf(a: AffAttrRow, now: number): { label: string; cls: string } {
@@ -98,6 +110,7 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
   const [kind, setKind] = useState<'produk' | 'lp' | 'kedai'>(data.products.length ? 'produk' : data.lps.length ? 'lp' : 'kedai')
   const [prodSlug, setProdSlug] = useState(data.products[0]?.slug ?? '')
   const [lpSlug, setLpSlug] = useState(data.lps[0]?.slug ?? '')
+  const [src, setSrc] = useState(AFF_SOURCES[0].key)   // saluran kongsian → ?src= (migration 188)
   const [copied, setCopied] = useState(false)
   const [showWithdraw, setShowWithdraw] = useState(false)
   const [form, setForm] = useState({ amount: '', bank_name: '', bank_account: '', account_name: '' })
@@ -113,16 +126,19 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
   // ── Pautan ──
   const prod = data.products.find(p => p.slug === prodSlug) ?? null
   const lp = data.lps.find(l => l.slug === lpSlug) ?? null
-  const link = kind === 'produk'
+  const baseLink = kind === 'produk'
     ? (prod ? `${data.shopOrigin}/products/${prod.slug}?aff=${data.code}` : '')
     : kind === 'lp'
       ? (lp ? `${lp.url}${lp.url.includes('?') ? '&' : '?'}aff=${data.code}` : '')
       : `${data.shopOrigin}/?aff=${data.code}`
-  const shareText = kind === 'produk' && prod
-    ? `${prod.name} dari SyababFresh\n${link}`
+  // Tanda saluran (?src=) supaya dashboard tunjuk dari mana klik datang (migration 188).
+  const withSrc = (s: string) => (baseLink ? `${baseLink}&src=${s}` : '')
+  const link = withSrc(src)
+  const shareText = (l: string) => kind === 'produk' && prod
+    ? `${prod.name} dari SyababFresh\n${l}`
     : kind === 'lp' && lp
-      ? `${lp.title}\n${link}`
-      : `Buah segar dan kurma dari SyababFresh\n${link}`
+      ? `${lp.title}\n${l}`
+      : `Buah segar dan kurma dari SyababFresh\n${l}`
 
   async function onCopy() {
     if (!link) return
@@ -131,8 +147,8 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
     else toast.error('Gagal salin — tekan lama pada pautan untuk salin')
   }
   function onShareWa() {
-    if (!link) return
-    window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, '_blank', 'noopener')
+    if (!baseLink) return
+    window.open(`https://wa.me/?text=${encodeURIComponent(shareText(withSrc('wa')))}`, '_blank', 'noopener')
   }
 
   async function onWithdraw(e: React.FormEvent) {
@@ -299,6 +315,19 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
                 <p className="text-xs text-gray-500">Pautan ke laman utama kedai. Semua produk yang dibeli dalam {data.windowDays} hari selepas klik dikira ikut kadar produk masing-masing.</p>
               )}
 
+              <div>
+                <p className="text-[11px] text-gray-500 mb-1.5">Kongsi di</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {AFF_SOURCES.map(s => (
+                    <button key={s.key} type="button" onClick={() => setSrc(s.key)}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-lg border ${src === s.key ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-gray-500 mt-1.5">Pautan ditanda ikut saluran supaya anda nampak dari mana klik datang.</p>
+              </div>
+
               <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5">
                 <span className="text-xs text-gray-600 flex-1 truncate font-mono select-all">{link || '—'}</span>
                 <button onClick={onCopy} className="text-gray-700 hover:text-gray-900 shrink-0" aria-label="Salin pautan">
@@ -368,6 +397,55 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {/* Sumber klik (migration 188): dari mana klik datang + klik terkini */}
+            {data.sources30.length > 0 || data.recentClicks.length > 0 ? (
+              <>
+                {data.sources30.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                    <div className="px-4 py-3 border-b border-gray-100 flex items-center gap-1.5">
+                      <Megaphone className="h-3.5 w-3.5 text-gray-500" />
+                      <p className="text-sm font-semibold text-gray-900">Dari mana klik datang</p>
+                      <p className="text-[11px] text-gray-500 ml-auto">30 hari</p>
+                    </div>
+                    <div className="px-4 py-3 space-y-2">
+                      {data.sources30.map(s => (
+                        <div key={s.key} className="flex items-center gap-3 text-sm">
+                          <p className="w-32 shrink-0 text-gray-700 truncate">{s.label}</p>
+                          <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-gray-900 rounded-full" style={{ width: `${Math.max(4, (s.count / (data.sources30[0]?.count || 1)) * 100)}%` }} />
+                          </div>
+                          <p className="w-8 text-right tabular-nums font-semibold text-gray-900">{s.count}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {data.recentClicks.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                    <div className="px-4 py-3 border-b border-gray-100 flex items-center gap-1.5">
+                      <MousePointerClick className="h-3.5 w-3.5 text-gray-500" />
+                      <p className="text-sm font-semibold text-gray-900">Klik terkini</p>
+                    </div>
+                    <div className="divide-y divide-gray-100">
+                      {data.recentClicks.map(c => (
+                        <div key={c.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-sm">
+                          <div className="min-w-0">
+                            <p className="text-gray-900 truncate">{c.target}</p>
+                            <p className="text-[11px] text-gray-500">{c.source}{c.device ? ` · ${c.device === 'mobile' ? 'telefon' : 'komputer'}` : ''}</p>
+                          </div>
+                          <p className="text-[11px] text-gray-500 tabular-nums shrink-0">{dtm(c.at)}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="bg-white rounded-2xl border border-gray-200 px-4 py-4 text-xs text-gray-500">
+                Belum ada klik. Pilih saluran di atas dan kongsi pautan. Setiap klik akan muncul di sini dengan saluran, peranti dan masa.
               </div>
             )}
           </div>

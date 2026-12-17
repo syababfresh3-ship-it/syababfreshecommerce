@@ -71,3 +71,21 @@ tiada pautan program di laman; senarai admin profiles & CSV terhad 1000; `aff_at
 tanpa id klik; semakan beli-sendiri ikut telefon sahaja; baki negatif tak dipaparkan; WA pemohon abaikan
 `affiliate_notify_wa` + emoji; pautan jemputan guna `NEXT_PUBLIC_APP_URL`; penebusan token jemputan tak atomik;
 `/admin/affiliates` terbuka kepada semua admin sedangkan kadar diset di Products (super sahaja).
+
+## Pintu masuk, page mohon & sumber klik — 17 Dis 2026 (migration 188)
+
+Pemilik: "perlu login khusus & page untuk monitor order dan pautan mana orang masuk?" → login berasingan TIDAK perlu
+(akaun pelanggan sama; dashboard `/affiliate` sudah ada tab Pesanan/Pautan/Pengeluaran/Panduan). Yang ditambah:
+
+- **Pintu masuk**: menu Akaun (`/profile`) tunjuk "Program Affiliate" → `/jadi-ejen` untuk bukan-affiliate (affiliate kekal
+  "Dashboard Affiliate"); footer kedai (sf-shell) pautan "Program Affiliate"; `/affiliate` bukan-affiliate → `/jadi-ejen`
+  (dulu `/loyalty`); tajuk header `/jadi-ejen`.
+- **Page mohon `/jadi-ejen`** ditulis semula ikut model sebenar: kadar ikut produk (senarai produk berkomisen + anggaran RM seunit),
+  klik sah `affiliate_window_days`, tahan `affiliate_hold_days`, keluarkan dari `affiliate_min_withdraw`; keadaan guest / mohon /
+  dalam semakan / ditolak (hantar semula); gaya sama dengan dashboard (monokrom, lucide). Tidak lagi baca `affiliate_commission_pct`.
+  `/jadi-affiliate` (token jemputan) digayakan semula, logik sama.
+- **Sumber klik** (`supabase/188_affiliate_click_source.sql`: `affiliate_clicks.source/referrer/device`): dashboard tab Pautan ada
+  pemilih "Kongsi di" (WhatsApp/Facebook/Instagram/TikTok/Telegram/X/Lain) → pautan dapat `&src=`; butang Kongsi ke WhatsApp
+  tanda `src=wa`; capture hantar `src` + hos perujuk; API simpan + peranti (mobile/desktop). Kad "Dari mana klik datang" (30 hari,
+  teka dari perujuk bila tiada `src`: fb/ig/tiktok/wa/tg/x/google/youtube, tiada perujuk = "Terus") + "Klik terkini" (20, sasaran ·
+  saluran · peranti · masa). Kod tahan sebelum migration 188 (insert/select jatuh balik tanpa lajur baharu).
