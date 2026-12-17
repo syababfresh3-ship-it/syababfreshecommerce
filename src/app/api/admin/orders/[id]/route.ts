@@ -6,7 +6,7 @@ import { sendOrderConfirmationEmail } from '@/lib/zeptomail'
 import { reverseOrderLoyalty } from '@/lib/loyalty-reverse'
 import { restoreStorefrontOrderStock } from '@/lib/stock'
 import { canTransition, transitionError } from '@/lib/order-status'
-import { handleOrderDelivered, reverseAffiliateAttributions } from '@/lib/order-delivered'
+import { handleOrderDelivered, handleOrderPaid, reverseAffiliateAttributions } from '@/lib/order-delivered'
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   // Audit §0.3: dulu tiada auth — sesiapa dengan UUID dapat alamat/telefon/email pelanggan
@@ -158,6 +158,13 @@ export async function PATCH(
     await handleOrderDelivered(supabase, id)
   }
 
+  // Audit affiliate 17 Dis 2026 #1: bayaran disahkan SELEPAS order sudah delivered (webhook CHIP
+  // terlepas → "Mark Sebagai Paid") — jalankan semula kesan delivered (semua idempotent) supaya
+  // komisen affiliate dijadualkan dan mata loyalty diberi. Order belum delivered → tiada apa-apa.
+  if (payment_status === 'paid' && status !== 'delivered') {
+    await handleOrderPaid(supabase, id)
+  }
+
   // Audit §4: cancel oleh admin pulangkan stok (dulu hilang) + kembalikan mata ditebus
   if (status === 'cancelled' && current?.status !== 'cancelled') {
     await restoreStorefrontOrderStock(supabase, id)
@@ -177,6 +184,15 @@ export async function PATCH(
       await reverseOrderLoyalty(supabase, { id, ...orderData })
     }
     await reverseAffiliateAttributions(supabase, id, 'order')   // migration 139
+  }
+
+  // Audit affiliate 17 Dis 2026 #3: payment_status → 'refunded' TANPA menukar status order — tarik
+  // balik komisen affiliate (credited → tolak baki) dan mata loyalty, sama seperti status 'refunded'.
+  // Kedua-duanya idempotent. Laluan status refunded/cancelled di atas sudah buat perkara yang sama.
+  if (payment_status === 'refunded' && status !== 'refunded' && status !== 'cancelled') {
+    const { data: o } = await supabase.from('orders').select('user_id, total, order_number').eq('id', id).single()
+    if (o?.user_id) await reverseOrderLoyalty(supabase, { id, ...o })
+    await reverseAffiliateAttributions(supabase, id, 'order')
   }
 
   return NextResponse.json({ ok: true })

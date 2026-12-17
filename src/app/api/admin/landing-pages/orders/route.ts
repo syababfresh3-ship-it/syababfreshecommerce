@@ -1,7 +1,7 @@
 import { requireAdmin } from '@/lib/supabase/require-admin'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { awardLpLoyalty } from '@/lib/lp-loyalty'
-import { handleLpGuestDelivered, reverseAffiliateAttributions } from '@/lib/order-delivered'
+import { handleLpGuestDelivered, handleLpGuestPaid, reverseAffiliateAttributions } from '@/lib/order-delivered'
 import { reverseLpLoyalty } from '@/lib/loyalty-reverse'
 import { restoreLpOrderStock } from '@/lib/stock'
 import { sendLpReviewRequest } from '@/lib/order-delivered'
@@ -230,6 +230,18 @@ export async function PATCH(request: Request) {
     }
     // Audit §4/§0.7: cancel pulangkan stok yang dipotong (sekali sahaja, stock_restored_at)
     if (status === 'cancelled' && prevStatus !== 'cancelled') await restoreLpOrderStock(admin, id)
+  } else if (status === undefined && (payment_status === 'paid' || payment_status === 'refunded')) {
+    // Audit affiliate 17 Dis 2026 #1/#3: bayaran diubah TANPA menukar status order.
+    //   paid     → kalau order sudah delivered: mata (awardLpLoyalty) + komisen dijadualkan — semua idempotent
+    //   refunded → tarik balik mata & komisen (credited → tolak baki), sama seperti status 'refunded'
+    const admin = createAdminClient()
+    if (payment_status === 'paid') {
+      await handleLpGuestPaid(admin, id)
+    } else {
+      const { data: lp } = await admin.from('lp_guest_orders').select('id, order_number, total').eq('id', id).maybeSingle()
+      if (lp) await reverseLpLoyalty(admin, lp).catch(() => {})
+      await reverseAffiliateAttributions(admin, id, 'lp_guest', 'refunded').catch(() => {})
+    }
   }
 
   return NextResponse.json({ ok: true })

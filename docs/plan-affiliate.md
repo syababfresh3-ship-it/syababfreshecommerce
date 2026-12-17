@@ -48,3 +48,26 @@ Keputusan pemilik (23 Nov): kadar komisen ikut produk · tempoh tahan 7 hari · 
 
 - `/jadi-affiliate` (halaman jemputan) masih gaya lama (ungu) — belum disentuh.
 - Penyata bulanan / eksport untuk affiliate; notifikasi dalam app.
+
+## Audit & pembetulan aliran kredit — 17 Dis 2026 (migration 187)
+
+Audit penuh 17 Dis 2026: tangkapan `?aff=` (pelayan + pelayar), cron `affiliate-credit`, RLS, had kadar,
+pengeluaran dan dashboard disahkan berfungsi. Data: 0 klik sejak 23 Nov (pautan belum dikongsi),
+3/191 produk aktif ada kadar (5%), 1 attribution lama (reversed). Tiga lubang logik aliran kredit ditutup:
+
+| # | Lubang | Pembetulan |
+|---|--------|------------|
+| 1 | Order ditanda delivered semasa belum bayar (webhook CHIP terlepas), kemudian "Mark Sebagai Paid" → hook delivered tak jalan semula → komisen kekal pending tanpa jadual | `handleOrderPaid` / `handleLpGuestPaid` (`lib/order-delivered.ts`) dipanggil dari PATCH admin orders & LP orders bila `payment_status → paid` tanpa tukar status; jalankan semula kesan delivered (idempotent, termasuk mata loyalty). Jaring kedua: RPC `affiliate_credit_due` jadualkan sendiri baris pending tanpa `credit_after` yang ordernya delivered+settled |
+| 2 | Order CHIP dibatalkan automatik → pending direverse `order_cancelled`; pelanggan bayar lewat → cron reconcile hidupkan semula order → baris kekal reversed | `affiliate_schedule_credit` & sapuan cron hidupkan semula baris reversed yang **tak pernah dikredit** (`credited_at` null, sebab `order_cancelled`/`cancelled`) bila order kini delivered+settled. Sebab lain (`refunded`, `order_not_delivered`, `affiliate_inactive`) tidak dihidupkan — elak gelung |
+| 3 | `payment_status = refunded` sahaja (status order tak diubah) tak tarik balik komisen yang dah credited | PATCH admin orders & LP: `payment_status → refunded` tanpa tukar status → `reverseAffiliateAttributions` + reverse mata. Jaring kedua: sapuan cron credited → reversed `order_refunded` + tolak baki bila order refunded/cancelled |
+
+Juga: gate kredit dalam RPC kini semak **settled** (paid atau cod/bank_transfer), bukan sekadar delivered;
+tempoh tahan dibaca dari `app_settings.affiliate_hold_days` dalam SQL (`affiliate_hold_days()`, lalai 7, had 0..60);
+label sebab `order_refunded` di admin & dashboard ahli. Migration diuji pada Postgres tempatan (7 senario, idempoten).
+
+Baki audit (belum dibaiki, menunggu keputusan pemilik): page mohon `/jadi-ejen` & `/jadi-affiliate` masih model
+lama (kadar global 1%, "komisyen setiap order", gaya ungu); bukan-affiliate di `/affiliate` dialihkan ke loyalty;
+tiada pautan program di laman; senarai admin profiles & CSV terhad 1000; `aff_at` klien pintas tetingkap 30 hari
+tanpa id klik; semakan beli-sendiri ikut telefon sahaja; baki negatif tak dipaparkan; WA pemohon abaikan
+`affiliate_notify_wa` + emoji; pautan jemputan guna `NEXT_PUBLIC_APP_URL`; penebusan token jemputan tak atomik;
+`/admin/affiliates` terbuka kepada semua admin sedangkan kadar diset di Products (super sahaja).

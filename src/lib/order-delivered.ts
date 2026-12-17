@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { reviewUrl } from '@/lib/review-token'
 import { sendWhatsApp } from '@/lib/murpati'
 import { awardOrderLoyalty } from '@/lib/loyalty-award'
+import { awardLpLoyalty } from '@/lib/lp-loyalty'
 import { sendReviewRequestEmail } from '@/lib/zeptomail'
 import { getAppSettings } from '@/lib/app-settings'
 
@@ -156,6 +157,40 @@ export async function handleOrderDelivered(supabase: SupabaseClient, orderId: st
   }
   await processReferralReward(supabase, order.user_id, orderId)
   await sendReviewRequest(supabase, order.user_id, orderId, order.order_number)
+}
+
+// Bayaran disahkan SELEPAS order sudah 'delivered' (audit affiliate 17 Dis 2026 #1): contoh webhook
+// CHIP terlepas → admin tanda delivered dulu → kemudian "Mark Sebagai Paid". Hook delivered tak jalan
+// semula, jadi komisen affiliate kekal pending tanpa jadual dan mata loyalty tak diberi. Panggil dari
+// setiap laluan yang tukar payment_status → 'paid' TANPA menukar status order. Semua kesan sampingan
+// handleOrderDelivered idempotent (loyalty_awarded, status referral, review_request_sent_at, RPC jadual
+// hanya baris tanpa credit_after) — selamat dipanggil semula. Order belum delivered → tiada apa-apa.
+// Jaring kedua: RPC affiliate_credit_due (migration 187) juga menjadualkan baris delivered+settled
+// yang terlepas, setiap jam.
+export async function handleOrderPaid(supabase: SupabaseClient, orderId: string) {
+  try {
+    const { data: o } = await supabase.from('orders').select('status').eq('id', orderId).maybeSingle()
+    if (o?.status === 'delivered') await handleOrderDelivered(supabase, orderId)
+  } catch (err) {
+    console.error('[order-paid] gagal:', (err as Error)?.message)
+  }
+}
+
+// Versi LP/tetamu bagi handleOrderPaid: mata loyalty (awardLpLoyalty — guard settled & idempotent)
+// + komisen affiliate (handleLpGuestDelivered — guard settled, RPC idempotent).
+export async function handleLpGuestPaid(supabase: SupabaseClient, orderId: string) {
+  try {
+    const { data: lp } = await supabase
+      .from('lp_guest_orders')
+      .select('id, status, order_number, phone, total, payment_method, payment_status, user_id, source, email')
+      .eq('id', orderId)
+      .maybeSingle()
+    if (!lp || lp.status !== 'delivered') return
+    await awardLpLoyalty(supabase, lp).catch(() => {})
+    await handleLpGuestDelivered(supabase, orderId)
+  } catch (err) {
+    console.error('[order-paid-lp] gagal:', (err as Error)?.message)
+  }
 }
 
 // Email jemput ulasan — sekali per order (review_request_sent_at). Best-effort:

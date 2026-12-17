@@ -74,7 +74,7 @@ function dt(iso: string | null | undefined): string {
 
 function statusOf(a: AffAttrRow, now: number): { label: string; cls: string } {
   if (a.status === 'credited') return { label: 'Dikreditkan', cls: 'text-gray-900' }
-  if (a.status === 'reversed') return { label: a.reversedReason === 'refunded' ? 'Refund' : 'Dibatalkan', cls: 'text-gray-400' }
+  if (a.status === 'reversed') return { label: a.reversedReason === 'refunded' || a.reversedReason === 'order_refunded' ? 'Refund' : 'Dibatalkan', cls: 'text-gray-400' }
   if (a.creditAfter) {
     return new Date(a.creditAfter).getTime() > now
       ? { label: `Tertahan hingga ${dt(a.creditAfter)}`, cls: 'text-gray-600' }

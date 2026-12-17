@@ -54,7 +54,7 @@ function dt(iso: string | null | undefined, withTime = false): string {
 const WD_STATUS: Record<string, string> = { pending: 'Menunggu', approved: 'Diluluskan', paid: 'Dibayar', rejected: 'Ditolak' }
 const ATTR_STATUS: Record<string, string> = { pending: 'Menunggu', credited: 'Dikreditkan', reversed: 'Dibatalkan' }
 const REASON: Record<string, string> = {
-  refunded: 'refund', cancelled: 'batal', order_cancelled: 'order batal', order_not_delivered: 'tidak dihantar', affiliate_inactive: 'affiliate tidak aktif',
+  refunded: 'refund', cancelled: 'batal', order_cancelled: 'order batal', order_refunded: 'order refund', order_not_delivered: 'tidak dihantar', affiliate_inactive: 'affiliate tidak aktif',
 }
 
 type Tab = 'affiliate' | 'permohonan' | 'komisen' | 'pengeluaran' | 'tetapan'
