@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import { useCartStore } from '@/lib/stores/cart'
+import { clearCheckoutDraft } from '@/lib/checkout-draft'
 
 // Penanda "kosongkan troli selepas bayaran berjaya".
 //
@@ -28,6 +29,7 @@ export function PendingCartClear({ orderKey }: { orderKey: string }) {
       if (!pending || pending !== orderKey) return
       localStorage.removeItem(PENDING_CLEAR_KEY)
       clearCart()
+      clearCheckoutDraft()   // bayaran gateway berjaya → draf borang checkout tidak diperlukan lagi
     } catch {}
   }, [orderKey, clearCart])
 

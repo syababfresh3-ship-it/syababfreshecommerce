@@ -17,6 +17,8 @@ import {
 } from '@/lib/address-form'
 import { HoneypotField } from '@/components/honeypot-field'
 import { markPendingCartClear } from '@/components/store/pending-cart-clear'
+import { readCheckoutDraft, writeCheckoutDraft, clearCheckoutDraft, type CheckoutDraft } from '@/lib/checkout-draft'
+type CheckoutDraftForm = CheckoutDraft['form']
 import { CheckoutRecover, type RecoveredInfo } from '@/components/store/checkout-recover'
 import { SfWhatsappFab } from '@/components/storev2/sf-whatsapp-fab'
 import Link from 'next/link'
@@ -206,6 +208,10 @@ export default function CheckoutPage() {
   // + dedup payload capture terakhir (elak POST berulang untuk snapshot sama).
   const [recovered, setRecovered] = useState<RecoveredInfo | null>(null)
   const lastCaptureRef = useRef('')
+  // Draf borang (lib/checkout-draft): tulis hanya selepas pulih (elak timpa draf dengan state kosong awal);
+  // kaedah terima dari draf menang ke atas sf_mode troli.
+  const draftReadyRef = useRef(false)
+  const draftHadDeliveryRef = useRef(false)
 
   // ── Sebut harga penghantaran (migration 185) ─────────────────────────────
   // Pelayar TAK boleh tentukan sendiri troli sejuk/kering (item dari grid katalog tiada is_cold) —
@@ -249,7 +255,7 @@ export default function CheckoutPage() {
         const pe = d.pickup_enabled !== false
         setPickupEnabled(pe)
         // Hormati mod yang dipilih di Troli (localStorage sf_mode)
-        if (pe && localStorage.getItem('sf_mode') === 'pickup') setDeliveryMethod('pickup')
+        if (pe && localStorage.getItem('sf_mode') === 'pickup' && !draftHadDeliveryRef.current) setDeliveryMethod('pickup')
       })
       .catch(() => {})
   }, [])
@@ -264,6 +270,50 @@ export default function CheckoutPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Draf borang (localStorage, 24 jam): tetamu yang tekan "Log masuk" / muat semula page /
+  // balik dari gateway bayaran gagal dapat semula apa yang ditaip. Nilai draf menang ke atas
+  // sf_postcode (effect ini selepas yang di atas). Slot penghantaran tidak dipulihkan (ikut slot semasa).
+  useEffect(() => {
+    const d = readCheckoutDraft()
+    // Pulih selepas paint pertama (setTimeout 0): bukan setState segerak dalam badan effect
+    // (peraturan react-hooks/set-state-in-effect). draftReadyRef dihidupkan selepas pulih supaya
+    // effect simpan tidak menimpa draf dengan state kosong awal.
+    const t = setTimeout(() => {
+      if (d) {
+        const f = d.form ?? ({} as Partial<CheckoutDraftForm>)
+        setForm(prev => ({
+          ...prev,
+          recipient_name: f.recipient_name || prev.recipient_name,
+          phone: f.phone || prev.phone,
+          email: f.email || prev.email,
+          full_address: f.full_address || prev.full_address,
+          notes: f.notes || prev.notes,
+          payment_method: f.payment_method || prev.payment_method,
+        }))
+        if (d.manualCity) setManualCity(d.manualCity)
+        if (d.manualState) setManualState(d.manualState)
+        if (d.deliveryMethod === 'delivery' || d.deliveryMethod === 'pickup') { setDeliveryMethod(d.deliveryMethod); draftHadDeliveryRef.current = true }
+        if (d.pickupDate) setPickupDate(d.pickupDate)
+        if (d.shippingOption === 'cold' || d.shippingOption === 'sameday' || d.shippingOption === 'poslaju') setShippingOption(d.shippingOption)
+        if (d.manualPostcode && /^\d{5}$/.test(d.manualPostcode)) {
+          setManualPostcode(d.manualPostcode)
+          if (d.manualPostcode !== localStorage.getItem('sf_postcode')) checkPostcode(d.manualPostcode)
+        }
+      }
+      draftReadyRef.current = true
+    }, 0)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (!draftReadyRef.current) return
+    writeCheckoutDraft({
+      form: { recipient_name: form.recipient_name, phone: form.phone, email: form.email, full_address: form.full_address, notes: form.notes, payment_method: form.payment_method },
+      manualPostcode, manualCity, manualState, deliveryMethod, pickupDate, shippingOption,
+    })
+  }, [form, manualPostcode, manualCity, manualState, deliveryMethod, pickupDate, shippingOption])
 
   useEffect(() => {
     const supabase = createClient()
@@ -283,7 +333,7 @@ export default function CheckoutPage() {
         }))
         setPaymentOptions(opts)
         if (opts.length > 0) {
-          setForm(prev => ({ ...prev, payment_method: prev.payment_method || opts[0].value }))
+          setForm(prev => ({ ...prev, payment_method: opts.some(o => o.value === prev.payment_method) ? prev.payment_method : opts[0].value }))
         }
       })
 
@@ -687,6 +737,7 @@ export default function CheckoutPage() {
       }
       // COD / pindahan bank — order dah muktamad tanpa langkah bayaran luar.
       clearCart()
+      clearCheckoutDraft()
       router.push(`/checkout/berjaya?pesanan=${data.order_number}`)
       return
     }
@@ -756,6 +807,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({ orderId: order.id }),
       }).catch(() => {})
       clearCart()
+      clearCheckoutDraft()
       router.push(`/orders/${order.id}?new=1&approval=1`)
       return
     }
@@ -802,6 +854,7 @@ export default function CheckoutPage() {
     }).catch(() => {})
 
     clearCart()
+    clearCheckoutDraft()
     router.push(`/orders/${order.id}?new=1`)
   }
 
