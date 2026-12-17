@@ -1,8 +1,8 @@
 'use client'
 
-// Sertai melalui token jemputan admin (/jadi-affiliate?token=…) → POST /api/affiliate/join.
-// Logik kekal; gaya diselaraskan dengan dashboard /affiliate dan page mohon /jadi-ejen
-// (monokrom, ikon lucide, tiada emoji) dan teks ikut model sebenar (kadar ikut produk).
+// Join via an admin invite token (/jadi-affiliate?token=…) → POST /api/affiliate/join.
+// Logic unchanged; English and the same visual language as the dashboard and /affiliate/join.
+// Open self-registration also exists at /affiliate/join — this page stays for links already sent.
 import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import type { User } from '@supabase/supabase-js'
@@ -18,9 +18,9 @@ function JoinContent() {
   const searchParams = useSearchParams()
   const token = searchParams.get('token') ?? ''
 
-  // Tiada token → terus keadaan ralat (nilai awal, bukan setState dalam effect).
+  // No token → error state from the start (initial value, not setState inside an effect).
   const [state, setState] = useState<'loading' | 'ready' | 'joining' | 'success' | 'error' | 'need_login'>(token ? 'loading' : 'error')
-  const [errorMsg, setErrorMsg] = useState(token ? '' : 'Token tidak dijumpai dalam pautan ini.')
+  const [errorMsg, setErrorMsg] = useState(token ? '' : 'No invite token found in this link.')
   const [user, setUser] = useState<User | null>(null)
 
   useEffect(() => {
@@ -43,7 +43,7 @@ function JoinContent() {
     if (!res.ok) {
       if (data.error === 'login_required') { setState('need_login'); return }
       setState('error')
-      setErrorMsg(data.error ?? 'Ralat tidak diketahui')
+      setErrorMsg(data.error ?? 'Unknown error')
       return
     }
     setState('success')
@@ -59,7 +59,7 @@ function JoinContent() {
           <div className="h-12 w-12 rounded-2xl bg-gray-900 flex items-center justify-center mx-auto mb-3">
             <Link2 className="h-6 w-6 text-white" />
           </div>
-          <h1 className="text-xl font-bold text-gray-900">Program Affiliate</h1>
+          <h1 className="text-xl font-bold text-gray-900">Affiliate Program</h1>
           <p className="text-sm text-gray-500 mt-0.5">SyababFresh</p>
         </div>
 
@@ -67,19 +67,19 @@ function JoinContent() {
           {state === 'loading' && (
             <div className="flex flex-col items-center gap-3 py-6">
               <Loader2 className="h-7 w-7 text-gray-500 animate-spin" />
-              <p className="text-sm text-gray-500">Menyemak jemputan</p>
+              <p className="text-sm text-gray-500">Checking your invite</p>
             </div>
           )}
 
           {state === 'need_login' && (
             <div className="space-y-4">
               <div>
-                <p className="font-semibold text-gray-900">Log masuk dahulu</p>
-                <p className="text-sm text-gray-600 mt-1">Akaun pelanggan yang sama digunakan untuk komisen. Log masuk atau daftar, kemudian anda kembali ke sini.</p>
+                <p className="font-semibold text-gray-900">Log in first</p>
+                <p className="text-sm text-gray-600 mt-1">Your customer account is used for commission. Log in or sign up and you will come back here.</p>
               </div>
               <div className="space-y-2">
-                <Link href={`/login?redirect=${back}`} className={BTN}><LogIn className="h-4 w-4" /> Log masuk</Link>
-                <Link href={`/daftar?redirect=${back}`} className={BTN_2}>Daftar akaun baharu</Link>
+                <Link href={`/login?redirect=${back}`} className={BTN}><LogIn className="h-4 w-4" /> Log in</Link>
+                <Link href={`/daftar?redirect=${back}`} className={BTN_2}>Create a new account</Link>
               </div>
             </div>
           )}
@@ -87,14 +87,14 @@ function JoinContent() {
           {state === 'ready' && (
             <div className="space-y-4">
               <div>
-                <p className="font-semibold text-gray-900">Anda dijemput sertai program affiliate</p>
-                <p className="text-sm text-gray-600 mt-1">Kongsi pautan produk SyababFresh. Bila orang beli melalui pautan anda, komisen masuk ke baki anda.</p>
+                <p className="font-semibold text-gray-900">You are invited to the affiliate program</p>
+                <p className="text-sm text-gray-600 mt-1">Share SyababFresh product links. When people buy through your link, commission is added to your balance.</p>
               </div>
               <ul className="space-y-2">
                 {[
-                  ['Komisen ikut kadar setiap produk', 'Dikira atas harga selepas diskaun, masuk selepas pesanan dihantar dan dibayar'],
-                  ['Keluarkan terus ke bank', 'Dari RM10, diproses dalam 1 hingga 3 hari bekerja'],
-                  ['Dashboard sendiri', 'Klik, pesanan dan komisen bagi setiap pautan, serta dari mana klik datang'],
+                  ['Commission at each product\'s rate', 'Calculated on the price after discounts, credited once the order is delivered and paid'],
+                  ['Withdraw straight to your bank', 'From RM10, processed within 1 to 3 working days'],
+                  ['Your own dashboard', 'Clicks, orders and commission per link, plus where your clicks come from'],
                 ].map(([t, s]) => (
                   <li key={t} className="flex items-start gap-2.5 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5">
                     <CheckCircle2 className="h-4 w-4 text-gray-700 mt-0.5 shrink-0" />
@@ -105,32 +105,32 @@ function JoinContent() {
                   </li>
                 ))}
               </ul>
-              <button onClick={handleJoin} className={BTN}>Sertai sekarang</button>
-              <p className="text-center text-xs text-gray-500">Log masuk sebagai <span className="font-semibold text-gray-700">{user?.email}</span></p>
+              <button onClick={handleJoin} className={BTN}>Join now</button>
+              <p className="text-center text-xs text-gray-500">Logged in as <span className="font-semibold text-gray-700">{user?.email}</span></p>
             </div>
           )}
 
           {state === 'joining' && (
             <div className="flex flex-col items-center gap-3 py-6">
               <Loader2 className="h-7 w-7 text-gray-500 animate-spin" />
-              <p className="text-sm text-gray-500">Mendaftarkan anda</p>
+              <p className="text-sm text-gray-500">Setting you up</p>
             </div>
           )}
 
           {state === 'success' && (
             <div className="text-center space-y-2 py-3">
               <div className="h-12 w-12 rounded-full bg-gray-100 flex items-center justify-center mx-auto"><CheckCircle2 className="h-6 w-6 text-gray-900" /></div>
-              <p className="font-semibold text-gray-900 text-lg">Selamat datang</p>
-              <p className="text-sm text-gray-600">Anda kini affiliate SyababFresh. Membuka dashboard.</p>
+              <p className="font-semibold text-gray-900 text-lg">Welcome</p>
+              <p className="text-sm text-gray-600">You are now a SyababFresh affiliate. Opening your dashboard.</p>
             </div>
           )}
 
           {state === 'error' && (
             <div className="text-center space-y-2 py-3">
               <div className="h-12 w-12 rounded-full bg-gray-100 flex items-center justify-center mx-auto"><XCircle className="h-6 w-6 text-gray-700" /></div>
-              <p className="font-semibold text-gray-900">Pautan tidak sah</p>
+              <p className="font-semibold text-gray-900">This link is not valid</p>
               <p className="text-sm text-gray-600">{errorMsg}</p>
-              <Link href="/jadi-ejen" className="inline-block text-xs font-semibold text-gray-900 underline underline-offset-2 mt-1">Mohon tanpa jemputan</Link>
+              <Link href="/affiliate/join" className="inline-block text-xs font-semibold text-gray-900 underline underline-offset-2 mt-1">Join without an invite</Link>
             </div>
           )}
         </div>

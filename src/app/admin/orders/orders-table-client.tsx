@@ -37,8 +37,9 @@ function formatDate(dateStr: string) {
 }
 
 function getActionInfo(order: any): { label: string; color: string; border: string } {
-  // COD dari LP menunggu kelulusan admin (migration 132) — paling mendesak
-  if (order.needs_approval && order._isLp) return { label: 'Approve COD', color: 'text-red-600 font-bold', border: 'border-l-4 border-l-red-400' }
+  // COD menunggu kelulusan admin — LP (migration 132) dan pesanan COD/bank PERTAMA pelanggan kedai
+  // (api/orders needs_approval; dulu hanya kelihatan di /admin/fulfillment yang disorok) — paling mendesak
+  if (order.needs_approval) return { label: 'Approve COD', color: 'text-red-600 font-bold', border: 'border-l-4 border-l-red-400' }
   const method = order.payment_method
   const isPaid = order.payment_status === 'paid' || method === 'cod' || method === 'bank_transfer'
   if (order.status === 'pending' && isPaid)    return { label: '⚡ Confirm orders',    color: 'text-red-600 font-bold',     border: 'border-l-4 border-l-red-400' }
@@ -50,16 +51,20 @@ function getActionInfo(order: any): { label: string; color: string; border: stri
   return { label: '—', color: 'text-gray-400', border: '' }
 }
 
-// Lulus / Tolak COD dari LP terus dari senarai Orders. Lulus = stok ditolak, promo/mata
-// dikira, e-mel pengesahan dihantar (API landing-pages/orders); Tolak = order dibatalkan.
-function LpApproval({ orderId }: { orderId: string }) {
+// Lulus / Tolak COD terus dari senarai Orders — LP (API landing-pages/orders) dan pesanan COD/bank
+// pertama pelanggan kedai (PATCH /api/admin/orders/[id] action approve/reject, 17 Dis 2026). Lulus =
+// stok ditolak, promo/mata dikira, e-mel pengesahan dihantar; Tolak = order dibatalkan.
+function Approval({ orderId, isLp }: { orderId: string; isLp?: boolean }) {
   const router = useRouter()
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null)
   async function decide(action: 'approve' | 'reject') {
     if (action === 'reject' && !window.confirm('Reject and cancel this COD order?')) return
     setBusy(action)
     try {
-      const res = await fetch('/api/admin/landing-pages/orders', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: orderId, action }) })
+      const res = await fetch(isLp ? '/api/admin/landing-pages/orders' : `/api/admin/orders/${orderId}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(isLp ? { id: orderId, action } : { action }),
+      })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) { toast.error(j.error ?? 'Failed'); return }
       if (action === 'reject') toast.success('Order rejected & cancelled')
@@ -256,7 +261,7 @@ export function OrdersTableClient({ orders, searchQuery }: { orders: any[]; sear
                       <span className="text-[9px] font-bold bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded-full">{shippingOptionBadge(order)}</span>
                     )}
                     <span className={`text-[10px] font-semibold ${action.color}`}>{action.label}</span>
-                    {order.needs_approval && order._isLp && <LpApproval orderId={order.id} />}
+                    {order.needs_approval && <Approval orderId={order.id} isLp={order._isLp} />}
                   </div>
                   {(order as any)._lpTitle && (
                     <span className="inline-block mb-1 text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-100 px-1.5 py-0.5 rounded-md truncate max-w-[200px]">
@@ -371,7 +376,7 @@ export function OrdersTableClient({ orders, searchQuery }: { orders: any[]; sear
                   </td>
                   <td className="px-4 py-3.5">
                     <span className={`text-sm ${action.color}`}>{action.label}</span>
-                    {order.needs_approval && order._isLp && <div className="mt-1"><LpApproval orderId={order.id} /></div>}
+                    {order.needs_approval && <div className="mt-1"><Approval orderId={order.id} isLp={order._isLp} /></div>}
                   </td>
                   <td className="px-4 py-3.5 text-center" onClick={e => e.stopPropagation()}>
                     <StatusDropdown orderId={order.id} currentStatus={order.status} isLp={(order as any)._isLp} />

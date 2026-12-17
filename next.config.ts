@@ -29,6 +29,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Matikan butang dev indicator ("N" terapung) yang menutupi ikon bottom-nav masa dev.
   devIndicators: false,
+  // Dev: benarkan 127.0.0.1 (cookie berasingan dari localhost — uji dua sesi serentak dalam satu Chrome).
+  allowedDevOrigins: ["127.0.0.1"],
   // Pastikan fail SOP markdown dibundle untuk halaman /admin/sop di production
   outputFileTracingIncludes: {
     '/admin/sop': ['./docs/SOP-admin.md'],

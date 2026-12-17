@@ -51,7 +51,8 @@ async function getOrders(status: string | undefined, q: string | undefined, boun
   const CHUNK = 1000
   const orders: any[] = []
   // shipping_option (migration 185) dipilih hanya jika lajur wujud — lencana POS LAJU / HARI SAMA.
-  const sfCols = 'id, order_number, status, total, payment_status, payment_method, delivery_slot, delivery_method, created_at, user_id'
+  // needs_approval: pesanan COD/bank pertama pelanggan menunggu kelulusan → butang Approve/Reject dalam senarai (17 Dis 2026).
+  const sfCols = 'id, order_number, status, total, payment_status, payment_method, delivery_slot, delivery_method, created_at, user_id, needs_approval'
     + ((await hasColumn(supabase, 'orders', 'shipping_option')) ? ', shipping_option' : '')
   for (let from = 0; ; from += CHUNK) {
     let query = supabase

@@ -23,6 +23,8 @@ function LoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const redirect = searchParams.get('redirect') ?? '/'
+  // /auth/callback → ?error=invalid_link bila kod tak boleh ditukar (pautan luput / dibuka di peranti lain).
+  const authError = searchParams.get('error')
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -92,6 +94,11 @@ function LoginForm() {
 
         {/* Card */}
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+          {authError === 'invalid_link' && !resetMode && !resetSent && (
+            <div className="mb-4 bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm text-gray-700">
+              Pautan itu sudah luput atau dibuka di peranti lain. Akaun anda kemungkinan sudah disahkan — log masuk dengan emel dan kata laluan anda.
+            </div>
+          )}
           {/* Google Login */}
           {!resetMode && !resetSent && (
             <>
@@ -123,7 +130,7 @@ function LoginForm() {
               </button>
             </div>
           ) : resetMode ? (
-            <form onSubmit={handleReset} className="space-y-4">
+            <form onSubmit={handleReset} method="post" className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">Email</label>
                 <input
@@ -151,7 +158,7 @@ function LoginForm() {
               </button>
             </form>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} method="post" className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">
                   Email

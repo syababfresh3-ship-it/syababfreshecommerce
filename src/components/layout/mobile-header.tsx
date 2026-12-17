@@ -16,9 +16,10 @@ const backPages: Record<string, { title: string; back: string }> = {
   '/loyalty':       { title: 'Loyalty Points',  back: '/' },
   '/orders':        { title: 'Pesanan Saya',    back: '/' },
   '/notifications':  { title: 'Notifikasi',         back: '/' },
-  '/affiliate':      { title: 'Dashboard Affiliate', back: '/profile' },
-  '/jadi-affiliate': { title: 'Sertai Affiliate',    back: '/' },
-  '/jadi-ejen':      { title: 'Program Affiliate',   back: '/profile' },
+  // Padanan ikut startsWith mengikut susunan — '/affiliate/join' mesti sebelum '/affiliate'.
+  '/affiliate/join': { title: 'Affiliate Program',   back: '/' },
+  '/affiliate':      { title: 'Affiliate Dashboard', back: '/profile' },
+  '/jadi-affiliate': { title: 'Join as Affiliate',   back: '/' },
   '/wishlist':       { title: 'Senarai Simpan',      back: '/profile' },
 }
 

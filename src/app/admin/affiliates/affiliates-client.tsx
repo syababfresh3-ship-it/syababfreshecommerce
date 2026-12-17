@@ -1,16 +1,18 @@
 'use client'
 
-// Admin → Affiliate (Melayu, monokrom, ikon lucide). Model produk-link:
-//   • kadar komisen IKUT PRODUK (Products → "Komisen Affiliate (%)"), bukan kadar global
-//   • klik pautan direkod pelayan (affiliate_clicks) → tetingkap attribution & kadar tukaran
-//   • komisen tertahan N hari selepas delivered+dibayar, dikredit cron (affiliate_credit_due)
-//   • pengeluaran ikut mesin keadaan dalam DB (pending → approved/rejected/paid; approved → paid/rejected)
-// Migration 139 + 165.
+// Admin → Affiliate (English by owner's decision 17 Dec 2026; monochrome, lucide icons). Product-link model:
+//   • commission rate is PER PRODUCT (Products → "Komisen Affiliate (%)"), not a global rate
+//   • link clicks are recorded server-side (affiliate_clicks) → attribution window & conversion
+//   • commission is held N days after delivered+paid, credited by cron (affiliate_credit_due)
+//   • withdrawals follow the DB state machine (pending → approved/rejected/paid; approved → paid/rejected)
+//   • customers join themselves at /affiliate/join (no approval queue, no "make customer affiliate" list)
+// Migration 139 + 165 + 187 + 188.
 import { useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
   Users, Clock, CircleDollarSign, Settings2, ChevronDown, ChevronUp, Link2, Copy, Check, Search,
-  Download, UserPlus, MessageSquare, MousePointerClick, ShieldCheck, Hourglass,
+  Download, MousePointerClick, ShieldCheck, Hourglass,
 } from 'lucide-react'
 
 export type AdminAffProfile = {
@@ -22,10 +24,6 @@ export type AdminAffWithdrawal = {
   status: string; admin_note: string | null; requested_at: string; processed_at: string | null
   affiliate: { full_name: string | null; email: string | null; phone: string | null } | null
 }
-export type AdminAffApplication = {
-  id: string; user_id: string; status: string; message: string | null; admin_note: string | null; created_at: string
-  applicant: { full_name: string | null; email: string | null; phone: string | null } | null
-}
 export type AdminAffAttr = {
   id: string; affiliateId: string; affiliateName: string | null; affiliateEmail: string | null
   source: 'order' | 'lp_guest'; orderId: string; orderNumber: string | null; lpSlug: string | null
@@ -36,13 +34,12 @@ export type AdminAffAttr = {
 export type AdminAffData = {
   profiles: AdminAffProfile[]
   withdrawals: AdminAffWithdrawal[]
-  applications: AdminAffApplication[]
   attributions: AdminAffAttr[]
   clicks30ByAff: Record<string, number>
-  settings: { holdDays: number; windowDays: number; minWithdraw: number; notifyWa: boolean }
+  settings: { holdDays: number; windowDays: number; minWithdraw: number; notifyWa: boolean; clawbackDays: number }
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const rm = (n: number) => `RM${(Number(n) || 0).toFixed(2)}`
 function dt(iso: string | null | undefined, withTime = false): string {
   if (!iso) return '—'
@@ -51,41 +48,43 @@ function dt(iso: string | null | undefined, withTime = false): string {
   const base = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
   return withTime ? `${base} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}` : base
 }
-const WD_STATUS: Record<string, string> = { pending: 'Menunggu', approved: 'Diluluskan', paid: 'Dibayar', rejected: 'Ditolak' }
-const ATTR_STATUS: Record<string, string> = { pending: 'Menunggu', credited: 'Dikreditkan', reversed: 'Dibatalkan' }
+const WD_STATUS: Record<string, string> = { pending: 'Pending', approved: 'Approved', paid: 'Paid', rejected: 'Rejected' }
+const ATTR_STATUS: Record<string, string> = { pending: 'Pending', credited: 'Credited', reversed: 'Reversed' }
 const REASON: Record<string, string> = {
-  refunded: 'refund', cancelled: 'batal', order_cancelled: 'order batal', order_refunded: 'order refund', order_not_delivered: 'tidak dihantar', affiliate_inactive: 'affiliate tidak aktif',
+  refunded: 'refunded', cancelled: 'cancelled', order_cancelled: 'order cancelled', order_refunded: 'order refunded',
+  order_not_delivered: 'not delivered', affiliate_inactive: 'affiliate inactive',
 }
 
-type Tab = 'affiliate' | 'permohonan' | 'komisen' | 'pengeluaran' | 'tetapan'
+type Tab = 'affiliates' | 'commissions' | 'withdrawals' | 'settings'
 
 export function AffiliatesClient({ data }: { data: AdminAffData }) {
-  const { profiles, withdrawals, applications, attributions, clicks30ByAff, settings } = data
-  const [tab, setTab] = useState<Tab>('affiliate')
+  const { profiles, withdrawals, attributions, clicks30ByAff, settings } = data
+  // router.refresh() selepas tindakan: data pelayan disegarkan, state tab kekal (dulu location.reload() → balik ke tab Affiliates).
+  const router = useRouter()
+  const [tab, setTab] = useState<Tab>('affiliates')
   const [loading, setLoading] = useState<string | null>(null)
   const [expandedWd, setExpandedWd] = useState<string | null>(null)
   const [adminNote, setAdminNote] = useState('')
   const [inviteLink, setInviteLink] = useState('')
   const [inviteCopied, setInviteCopied] = useState(false)
   const [generatingInvite, setGeneratingInvite] = useState(false)
-  const [customerSearch, setCustomerSearch] = useState('')
+  const [affiliateSearch, setAffiliateSearch] = useState('')
   const [commissionSearch, setCommissionSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'credited' | 'reversed'>('all')
-  const [rejectNote, setRejectNote] = useState<Record<string, string>>({})
   const [cfg, setCfg] = useState({
     holdDays: String(settings.holdDays), windowDays: String(settings.windowDays),
     minWithdraw: String(settings.minWithdraw), notifyWa: settings.notifyWa,
+    clawbackDays: String(settings.clawbackDays),
   })
   const [savingCfg, setSavingCfg] = useState(false)
 
   const affiliates    = useMemo(() => profiles.filter(p => p.is_affiliate), [profiles])
-  const nonAffiliates = useMemo(() => profiles.filter(p => !p.is_affiliate), [profiles])
   const pendingWds    = useMemo(() => withdrawals.filter(w => w.status === 'pending' || w.status === 'approved'), [withdrawals])
   const paidTotal     = useMemo(() => withdrawals.filter(w => w.status === 'paid').reduce((s, w) => s + Number(w.amount), 0), [withdrawals])
   const pendingTotal  = useMemo(() => attributions.filter(a => a.status === 'pending').reduce((s, a) => s + a.amount, 0), [attributions])
   const creditedTotal = useMemo(() => attributions.filter(a => a.status === 'credited').reduce((s, a) => s + a.amount, 0), [attributions])
 
-  // Ringkasan setiap affiliate
+  // Per-affiliate summary
   const perAff = useMemo(() => {
     const m: Record<string, { orders: Set<string>; credited: number; pending: number }> = {}
     for (const a of attributions) {
@@ -97,12 +96,13 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
     return m
   }, [attributions])
 
-  const filteredNonAffiliates = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase()
-    if (!q) return nonAffiliates.slice(0, 50)
-    return nonAffiliates.filter(p =>
-      (p.full_name ?? '').toLowerCase().includes(q) || (p.email ?? '').toLowerCase().includes(q) || (p.phone ?? '').includes(q)).slice(0, 50)
-  }, [nonAffiliates, customerSearch])
+  const filteredAffiliates = useMemo(() => {
+    const q = affiliateSearch.trim().toLowerCase()
+    if (!q) return affiliates
+    return affiliates.filter(p =>
+      (p.full_name ?? '').toLowerCase().includes(q) || (p.email ?? '').toLowerCase().includes(q)
+      || (p.phone ?? '').includes(q) || (p.referral_code ?? '').toLowerCase().includes(q))
+  }, [affiliates, affiliateSearch])
 
   const filteredCommissions = useMemo(() => {
     const q = commissionSearch.trim().toLowerCase()
@@ -114,16 +114,16 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
 
   function exportCsv() {
     const rows = [
-      ['Tarikh', 'Affiliate', 'Email', 'Pesanan', 'Sumber', 'Produk', 'Jualan bersih (RM)', 'Kadar (%)', 'Komisen (RM)', 'Status', 'Kredit selepas'],
+      ['Date', 'Affiliate', 'Email', 'Order', 'Source', 'Product', 'Net sales (RM)', 'Rate (%)', 'Commission (RM)', 'Status', 'Credit after'],
       ...filteredCommissions.map(a => [
         dt(a.createdAt), a.affiliateName ?? '', a.affiliateEmail ?? '', a.orderNumber ?? a.orderId,
-        a.lpSlug ? `LP ${a.lpSlug}` : a.source === 'lp_guest' ? 'Tetamu' : 'Kedai',
+        a.lpSlug ? `Promo ${a.lpSlug}` : a.source === 'lp_guest' ? 'Guest' : 'Store',
         a.productName, a.net.toFixed(2), (a.rate * 100).toFixed(1), a.amount.toFixed(2), ATTR_STATUS[a.status], dt(a.creditAfter),
       ]),
     ]
     const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')
     const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' }))
-    const a = document.createElement('a'); a.href = url; a.download = `komisen-affiliate-${new Date().toISOString().slice(0, 10)}.csv`; a.click()
+    const a = document.createElement('a'); a.href = url; a.download = `affiliate-commissions-${new Date().toISOString().slice(0, 10)}.csv`; a.click()
     URL.revokeObjectURL(url)
   }
 
@@ -132,51 +132,43 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
     const res = await fetch('/api/admin/affiliates/invite', { method: 'POST' })
     const j = await res.json().catch(() => ({}))
     setGeneratingInvite(false)
-    if (!res.ok) { toast.error(j.error ?? 'Gagal jana pautan'); return }
+    if (!res.ok) { toast.error(j.error ?? 'Could not generate link'); return }
     setInviteLink(j.link)
   }
   async function copyInvite() {
-    try { await navigator.clipboard.writeText(inviteLink); setInviteCopied(true); toast.success('Pautan disalin'); setTimeout(() => setInviteCopied(false), 1500) }
-    catch { toast.error('Gagal salin') }
+    try { await navigator.clipboard.writeText(inviteLink); setInviteCopied(true); toast.success('Link copied'); setTimeout(() => setInviteCopied(false), 1500) }
+    catch { toast.error('Copy failed') }
   }
-  async function toggleAffiliate(id: string, current: boolean) {
-    const name = profiles.find(p => p.id === id)?.full_name ?? 'pengguna ini'
-    if (!window.confirm(current ? `Buang ${name} daripada program affiliate? Komisen menunggu akan dibatalkan oleh cron.` : `Jadikan ${name} affiliate?`)) return
+  async function removeAffiliate(id: string) {
+    const name = profiles.find(p => p.id === id)?.full_name ?? 'this user'
+    if (!window.confirm(`Remove ${name} from the affiliate program? Pending commission will be voided by the cron.`)) return
     setLoading(id)
-    const res = await fetch(`/api/admin/affiliates/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_affiliate: !current }) })
+    const res = await fetch(`/api/admin/affiliates/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_affiliate: false }) })
     const j = await res.json().catch(() => ({}))
     setLoading(null)
-    if (!res.ok) { toast.error(j.error ?? 'Gagal'); return }
-    toast.success(current ? 'Dialih keluar' : 'Dijadikan affiliate'); location.reload()
+    if (!res.ok) { toast.error(j.error ?? 'Failed'); return }
+    toast.success('Removed'); router.refresh()
   }
   async function updateWithdrawal(id: string, status: 'approved' | 'rejected' | 'paid') {
-    if (status === 'paid' && !window.confirm('Sahkan bayaran sudah dibuat ke akaun bank affiliate?')) return
+    if (status === 'paid' && !window.confirm('Confirm the transfer has been made to the affiliate\'s bank account?')) return
     setLoading(id)
     const res = await fetch(`/api/admin/affiliates/withdrawals/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status, admin_note: adminNote || undefined }) })
     const j = await res.json().catch(() => ({}))
     setLoading(null)
-    if (!res.ok) { toast.error(j.error ?? 'Gagal'); return }
-    toast.success(`Status: ${WD_STATUS[status]}`); location.reload()
-  }
-  async function decideApplication(id: string, action: 'approve' | 'reject') {
-    const name = applications.find(a => a.id === id)?.applicant?.full_name ?? 'pemohon ini'
-    if (action === 'approve' && !window.confirm(`Luluskan permohonan ${name}?`)) return
-    setLoading(id)
-    const res = await fetch(`/api/admin/affiliates/applications/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, admin_note: rejectNote[id] || undefined }) })
-    const j = await res.json().catch(() => ({}))
-    setLoading(null)
-    if (!res.ok) { toast.error(j.error ?? 'Gagal'); return }
-    toast.success(action === 'approve' ? 'Diluluskan' : 'Ditolak'); location.reload()
+    if (!res.ok) { toast.error(j.error ?? 'Failed'); return }
+    toast.success(`Status: ${WD_STATUS[status]}`); setAdminNote(''); router.refresh()
   }
   async function saveSettings() {
-    const hold = parseInt(cfg.holdDays, 10), win = parseInt(cfg.windowDays, 10), min = parseFloat(cfg.minWithdraw)
-    if (!Number.isFinite(hold) || hold < 0 || hold > 60) { toast.error('Tempoh tahan 0–60 hari'); return }
-    if (!Number.isFinite(win) || win < 1 || win > 365) { toast.error('Tetingkap 1–365 hari'); return }
-    if (!Number.isFinite(min) || min < 1 || min > 10000) { toast.error('Minimum pengeluaran 1–10000'); return }
+    const hold = parseInt(cfg.holdDays, 10), win = parseInt(cfg.windowDays, 10), min = parseFloat(cfg.minWithdraw), cb = parseInt(cfg.clawbackDays, 10)
+    if (!Number.isFinite(hold) || hold < 0 || hold > 60) { toast.error('Hold period must be 0–60 days'); return }
+    if (!Number.isFinite(win) || win < 1 || win > 365) { toast.error('Click window must be 1–365 days'); return }
+    if (!Number.isFinite(min) || min < 1 || min > 10000) { toast.error('Minimum withdrawal must be 1–10000'); return }
+    if (!Number.isFinite(cb) || cb < 0 || cb > 365) { toast.error('Clawback window must be 0–365 days'); return }
     setSavingCfg(true)
     const pairs: [string, string][] = [
       ['affiliate_hold_days', String(hold)], ['affiliate_window_days', String(win)],
       ['affiliate_min_withdraw', String(min)], ['affiliate_notify_wa', cfg.notifyWa ? 'on' : 'off'],
+      ['affiliate_clawback_days', String(cb)],
     ]
     let ok = true
     for (const [key, value] of pairs) {
@@ -184,30 +176,28 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
       if (!r.ok) ok = false
     }
     setSavingCfg(false)
-    if (ok) toast.success('Tetapan disimpan'); else toast.error('Sebahagian tetapan gagal disimpan')
+    if (ok) toast.success('Settings saved'); else toast.error('Some settings could not be saved')
   }
 
   const tabs: { k: Tab; label: string; n?: number }[] = [
-    { k: 'affiliate',   label: 'Affiliate',   n: affiliates.length },
-    { k: 'permohonan',  label: 'Permohonan',  n: applications.length || undefined },
-    { k: 'komisen',     label: 'Komisen',     n: attributions.length || undefined },
-    { k: 'pengeluaran', label: 'Pengeluaran', n: pendingWds.length || undefined },
-    { k: 'tetapan',     label: 'Tetapan' },
+    { k: 'affiliates',  label: 'Affiliates',  n: affiliates.length },
+    { k: 'commissions', label: 'Commissions', n: attributions.length || undefined },
+    { k: 'withdrawals', label: 'Withdrawals', n: pendingWds.length || undefined },
+    { k: 'settings',    label: 'Settings' },
   ]
 
   return (
     <div className="p-4 md:p-6">
       <div className="mb-5">
-        <h1 className="text-xl font-bold text-gray-900">Program Affiliate</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Kadar ikut produk · komisen tertahan {settings.holdDays} hari selepas dihantar &amp; dibayar · tetingkap klik {settings.windowDays} hari</p>
+        <h1 className="text-xl font-bold text-gray-900">Affiliate Program</h1>
+        <p className="text-sm text-gray-500 mt-0.5">Rate per product · commission held {settings.holdDays} days after delivered &amp; paid · {settings.windowDays}-day click window · customers join themselves at /affiliate/join</p>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5">
-        <Stat icon={Users}            label="Affiliate aktif"      value={String(affiliates.length)} />
-        <Stat icon={UserPlus}         label="Permohonan baharu"    value={String(applications.length)} />
-        <Stat icon={Hourglass}        label="Komisen menunggu"     value={rm(pendingTotal)} />
-        <Stat icon={ShieldCheck}      label="Komisen dikreditkan"  value={rm(creditedTotal)} />
-        <Stat icon={CircleDollarSign} label="Pengeluaran dibayar"  value={rm(paidTotal)} sub={pendingWds.length ? `${pendingWds.length} menunggu` : undefined} />
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+        <Stat icon={Users}            label="Active affiliates"    value={String(affiliates.length)} />
+        <Stat icon={Hourglass}        label="Commission pending"   value={rm(pendingTotal)} />
+        <Stat icon={ShieldCheck}      label="Commission credited"  value={rm(creditedTotal)} />
+        <Stat icon={CircleDollarSign} label="Withdrawals paid"     value={rm(paidTotal)} sub={pendingWds.length ? `${pendingWds.length} awaiting action` : undefined} />
       </div>
 
       <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit flex-wrap">
@@ -219,18 +209,18 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
         ))}
       </div>
 
-      {/* ── AFFILIATE ── */}
-      {tab === 'affiliate' && (
+      {/* ── AFFILIATES ── */}
+      {tab === 'affiliates' && (
         <div className="space-y-4">
           <div className="bg-white rounded-2xl border border-gray-200 p-4">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
-                <p className="text-sm font-semibold text-gray-900">Pautan jemputan</p>
-                <p className="text-xs text-gray-500 mt-0.5">Sekali guna, sah 30 hari. Penerima log masuk dan terus jadi affiliate.</p>
+                <p className="text-sm font-semibold text-gray-900">Invite link</p>
+                <p className="text-xs text-gray-500 mt-0.5">Single use, valid 30 days. Anyone can also join on their own at /affiliate/join.</p>
               </div>
               <button onClick={generateInvite} disabled={generatingInvite}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-gray-900 text-white text-sm font-semibold rounded-xl hover:bg-gray-800 disabled:opacity-50">
-                <Link2 className="h-4 w-4" /> {generatingInvite ? 'Menjana…' : 'Jana pautan'}
+                <Link2 className="h-4 w-4" /> {generatingInvite ? 'Generating…' : 'Generate link'}
               </button>
             </div>
             {inviteLink && (
@@ -242,29 +232,35 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
           </div>
 
           <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
-            <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-gray-900">Affiliate aktif</h2>
+            <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-3">
+              <h2 className="text-sm font-semibold text-gray-900">Active affiliates</h2>
               <span className="text-xs text-gray-400 tabular-nums">{affiliates.length}</span>
+              <div className="ml-auto relative">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
+                <input value={affiliateSearch} onChange={e => setAffiliateSearch(e.target.value)} placeholder="Name, email, phone, code"
+                  className="pl-7 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-300 w-56" />
+              </div>
             </div>
-            {affiliates.length === 0 ? (
-              <p className="px-5 py-8 text-sm text-gray-500 text-center">Belum ada affiliate</p>
+            {filteredAffiliates.length === 0 ? (
+              <p className="px-5 py-8 text-sm text-gray-500 text-center">{affiliateSearch ? 'No matches' : 'No affiliates yet'}</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm min-w-[760px]">
                   <thead>
                     <tr className="border-b border-gray-100 text-[11px] text-gray-500">
-                      <th className="px-5 py-2.5 text-left font-medium">Nama</th>
-                      <th className="px-3 py-2.5 text-left font-medium">Kod</th>
-                      <th className="px-3 py-2.5 text-right font-medium">Klik 30h</th>
-                      <th className="px-3 py-2.5 text-right font-medium">Pesanan</th>
-                      <th className="px-3 py-2.5 text-right font-medium">Dikreditkan</th>
-                      <th className="px-3 py-2.5 text-right font-medium">Menunggu</th>
-                      <th className="px-3 py-2.5 text-right font-medium">Baki</th>
+                      <th className="px-5 py-2.5 text-left font-medium">Name</th>
+                      <th className="px-3 py-2.5 text-left font-medium">Code</th>
+                      <th className="px-3 py-2.5 text-left font-medium">Joined</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Clicks 30d</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Orders</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Credited</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Pending</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Balance</th>
                       <th className="px-5 py-2.5 text-right font-medium"></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {affiliates.map(a => {
+                    {filteredAffiliates.map(a => {
                       const s = perAff[a.id]
                       return (
                         <tr key={a.id} className="hover:bg-gray-50/60">
@@ -273,15 +269,16 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
                             <div className="text-xs text-gray-500">{a.email}{a.phone ? ` · ${a.phone}` : ''}</div>
                           </td>
                           <td className="px-3 py-3"><span className="font-mono text-xs text-gray-900 bg-gray-100 border border-gray-200 rounded-md px-1.5 py-0.5">{a.referral_code ?? '—'}</span></td>
+                          <td className="px-3 py-3 text-gray-500 whitespace-nowrap">{dt(a.created_at)}</td>
                           <td className="px-3 py-3 text-right tabular-nums text-gray-700">{clicks30ByAff[a.id] ?? 0}</td>
                           <td className="px-3 py-3 text-right tabular-nums text-gray-700">{s?.orders.size ?? 0}</td>
                           <td className="px-3 py-3 text-right tabular-nums text-gray-900">{rm(s?.credited ?? 0)}</td>
                           <td className="px-3 py-3 text-right tabular-nums text-gray-500">{rm(s?.pending ?? 0)}</td>
-                          <td className="px-3 py-3 text-right tabular-nums font-semibold text-gray-900">{rm(Number(a.affiliate_balance))}</td>
+                          <td className={`px-3 py-3 text-right tabular-nums font-semibold ${Number(a.affiliate_balance) < 0 ? 'text-red-700' : 'text-gray-900'}`}>{rm(Number(a.affiliate_balance))}{Number(a.affiliate_balance) < 0 && <span className="block text-[10px] font-normal text-red-700">owed · refund after payout</span>}</td>
                           <td className="px-5 py-3 text-right">
-                            <button onClick={() => toggleAffiliate(a.id, true)} disabled={loading === a.id}
+                            <button onClick={() => removeAffiliate(a.id)} disabled={loading === a.id}
                               className="text-xs font-semibold text-gray-600 border border-gray-200 rounded-lg px-2 py-1 hover:bg-gray-50 disabled:opacity-40">
-                              {loading === a.id ? '…' : 'Buang'}
+                              {loading === a.id ? '…' : 'Remove'}
                             </button>
                           </td>
                         </tr>
@@ -292,96 +289,15 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
               </div>
             )}
           </div>
-
-          <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
-            <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-3">
-              <h2 className="text-sm font-semibold text-gray-900">Jadikan pelanggan affiliate</h2>
-              <div className="ml-auto relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
-                <input value={customerSearch} onChange={e => setCustomerSearch(e.target.value)} placeholder="Cari nama, email, telefon"
-                  className="pl-7 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-300 w-56" />
-              </div>
-            </div>
-            {filteredNonAffiliates.length === 0 ? (
-              <p className="px-5 py-8 text-sm text-gray-500 text-center">{customerSearch ? 'Tiada padanan' : 'Tiada pelanggan'}</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm min-w-[420px]">
-                  <tbody className="divide-y divide-gray-100">
-                    {filteredNonAffiliates.map(p => (
-                      <tr key={p.id} className="hover:bg-gray-50/60">
-                        <td className="px-5 py-2.5">
-                          <div className="font-medium text-gray-900">{p.full_name ?? '—'}</div>
-                          <div className="text-xs text-gray-500">{p.email}{p.phone ? ` · ${p.phone}` : ''}</div>
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-xs text-gray-400">{p.referral_code ?? '—'}</td>
-                        <td className="px-5 py-2.5 text-right">
-                          <button onClick={() => toggleAffiliate(p.id, false)} disabled={loading === p.id}
-                            className="text-xs font-semibold text-gray-900 border border-gray-200 rounded-lg px-2 py-1 hover:bg-gray-50 disabled:opacity-40">
-                            {loading === p.id ? '…' : 'Jadikan affiliate'}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!customerSearch && nonAffiliates.length > 50 && (
-                  <p className="px-5 py-2.5 text-xs text-gray-500 border-t border-gray-100">Menunjukkan 50 daripada {nonAffiliates.length}. Guna carian.</p>
-                )}
-              </div>
-            )}
-          </div>
         </div>
       )}
 
-      {/* ── PERMOHONAN ── */}
-      {tab === 'permohonan' && (
-        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
-          {applications.length === 0 ? (
-            <div className="px-5 py-12 text-center">
-              <UserPlus className="h-8 w-8 text-gray-300 mx-auto mb-2" />
-              <p className="text-sm text-gray-500">Tiada permohonan baharu</p>
-            </div>
-          ) : (
-            <div className="divide-y divide-gray-100">
-              {applications.map(app => (
-                <div key={app.id} className="px-5 py-4 space-y-3 max-w-2xl">
-                  <div>
-                    <p className="font-semibold text-gray-900">{app.applicant?.full_name ?? '—'}</p>
-                    <p className="text-xs text-gray-500">{app.applicant?.email}{app.applicant?.phone ? ` · ${app.applicant.phone}` : ''} · {dt(app.created_at, true)}</p>
-                  </div>
-                  {app.message && (
-                    <div className="flex items-start gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5">
-                      <MessageSquare className="h-3.5 w-3.5 text-gray-400 mt-0.5 shrink-0" />
-                      <p className="text-xs text-gray-700 leading-relaxed">{app.message}</p>
-                    </div>
-                  )}
-                  <input value={rejectNote[app.id] ?? ''} onChange={e => setRejectNote(n => ({ ...n, [app.id]: e.target.value }))}
-                    placeholder="Nota kepada pemohon (pilihan, dihantar bila ditolak)"
-                    className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-gray-300" />
-                  <div className="flex gap-2">
-                    <button onClick={() => decideApplication(app.id, 'approve')} disabled={loading === app.id}
-                      className="flex-1 bg-gray-900 text-white text-sm font-semibold py-2.5 rounded-xl hover:bg-gray-800 disabled:opacity-50">
-                      {loading === app.id ? '…' : 'Luluskan'}
-                    </button>
-                    <button onClick={() => decideApplication(app.id, 'reject')} disabled={loading === app.id}
-                      className="flex-1 border border-gray-200 text-gray-700 text-sm font-semibold py-2.5 rounded-xl hover:bg-gray-50 disabled:opacity-50">
-                      Tolak
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ── KOMISEN ── */}
-      {tab === 'komisen' && (
+      {/* ── COMMISSIONS ── */}
+      {tab === 'commissions' && (
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
           <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-3 flex-wrap">
             <div className="flex gap-1 bg-gray-100 p-1 rounded-lg">
-              {([['all', 'Semua'], ['pending', 'Menunggu'], ['credited', 'Dikreditkan'], ['reversed', 'Dibatalkan']] as const).map(([k, l]) => (
+              {([['all', 'All'], ['pending', 'Pending'], ['credited', 'Credited'], ['reversed', 'Reversed']] as const).map(([k, l]) => (
                 <button key={k} onClick={() => setStatusFilter(k)}
                   className={`px-2.5 py-1 text-xs font-semibold rounded-md ${statusFilter === k ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}>{l}</button>
               ))}
@@ -389,7 +305,7 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
             <div className="ml-auto flex items-center gap-2">
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
-                <input value={commissionSearch} onChange={e => setCommissionSearch(e.target.value)} placeholder="Affiliate, pesanan, produk"
+                <input value={commissionSearch} onChange={e => setCommissionSearch(e.target.value)} placeholder="Affiliate, order, product"
                   className="pl-7 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-300 w-52" />
               </div>
               <button onClick={exportCsv} className="inline-flex items-center gap-1 text-xs font-semibold text-gray-600 border border-gray-200 px-2.5 py-1.5 rounded-lg hover:bg-gray-50">
@@ -398,19 +314,19 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
             </div>
           </div>
           {filteredCommissions.length === 0 ? (
-            <p className="px-5 py-10 text-sm text-gray-500 text-center">{attributions.length === 0 ? 'Belum ada komisen. Set kadar pada produk (Products → Komisen Affiliate) dan kongsi pautan.' : 'Tiada padanan'}</p>
+            <p className="px-5 py-10 text-sm text-gray-500 text-center">{attributions.length === 0 ? 'No commission yet. Set a rate on products (Products → Komisen Affiliate) and share links.' : 'No matches'}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm min-w-[920px]">
                 <thead>
                   <tr className="border-b border-gray-100 text-[11px] text-gray-500">
-                    <th className="px-5 py-2.5 text-left font-medium">Tarikh</th>
+                    <th className="px-5 py-2.5 text-left font-medium">Date</th>
                     <th className="px-3 py-2.5 text-left font-medium">Affiliate</th>
-                    <th className="px-3 py-2.5 text-left font-medium">Pesanan</th>
-                    <th className="px-3 py-2.5 text-left font-medium">Produk</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Jualan bersih</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Kadar</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Komisen</th>
+                    <th className="px-3 py-2.5 text-left font-medium">Order</th>
+                    <th className="px-3 py-2.5 text-left font-medium">Product</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Net sales</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Rate</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Commission</th>
                     <th className="px-5 py-2.5 text-left font-medium">Status</th>
                   </tr>
                 </thead>
@@ -424,7 +340,7 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="font-mono text-xs text-gray-900">{a.orderNumber ?? a.orderId.slice(0, 8)}</div>
-                        <div className="text-[11px] text-gray-500">{a.lpSlug ? `LP ${a.lpSlug}` : a.source === 'lp_guest' ? 'Tetamu' : 'Kedai'}{a.clickedAt ? ` · klik ${dt(a.clickedAt)}` : ''}</div>
+                        <div className="text-[11px] text-gray-500">{a.lpSlug ? `Promo ${a.lpSlug}` : a.source === 'lp_guest' ? 'Guest' : 'Store'}{a.clickedAt ? ` · clicked ${dt(a.clickedAt)}` : ''}</div>
                       </td>
                       <td className="px-3 py-2.5 text-gray-700">{a.productName}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-gray-700">{rm(a.net)}{a.gross > a.net ? <span className="block text-[11px] text-gray-400 line-through">{rm(a.gross)}</span> : null}</td>
@@ -435,24 +351,24 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
                         <div className="text-[11px] text-gray-500">
                           {a.status === 'credited' ? dt(a.creditedAt)
                             : a.status === 'reversed' ? (REASON[a.reversedReason ?? ''] ?? a.reversedReason ?? '')
-                            : a.creditAfter ? `kredit ${dt(a.creditAfter)}` : 'belum dihantar'}
+                            : a.creditAfter ? `credit ${dt(a.creditAfter)}` : 'not delivered yet'}
                         </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              {filteredCommissions.length > 300 && <p className="px-5 py-2.5 text-xs text-gray-500 border-t border-gray-100">Menunjukkan 300 daripada {filteredCommissions.length}. Eksport CSV untuk senarai penuh.</p>}
+              {filteredCommissions.length > 300 && <p className="px-5 py-2.5 text-xs text-gray-500 border-t border-gray-100">Showing 300 of {filteredCommissions.length}. Export CSV for the full list.</p>}
             </div>
           )}
         </div>
       )}
 
-      {/* ── PENGELUARAN ── */}
-      {tab === 'pengeluaran' && (
+      {/* ── WITHDRAWALS ── */}
+      {tab === 'withdrawals' && (
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
           {withdrawals.length === 0 ? (
-            <p className="px-5 py-12 text-sm text-gray-500 text-center">Tiada permintaan pengeluaran</p>
+            <p className="px-5 py-12 text-sm text-gray-500 text-center">No withdrawal requests</p>
           ) : (
             <div className="divide-y divide-gray-100">
               {withdrawals.map(w => {
@@ -480,23 +396,23 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
                       <div className="mt-3 space-y-3 max-w-xl">
                         <div className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 text-sm space-y-1">
                           <div className="flex justify-between gap-3"><span className="text-gray-500">Bank</span><span className="font-medium text-gray-900">{w.bank_name}</span></div>
-                          <div className="flex justify-between gap-3"><span className="text-gray-500">No. akaun</span><span className="font-mono font-medium text-gray-900 select-all">{w.bank_account}</span></div>
-                          <div className="flex justify-between gap-3"><span className="text-gray-500">Nama akaun</span><span className="font-medium text-gray-900">{w.account_name}</span></div>
+                          <div className="flex justify-between gap-3"><span className="text-gray-500">Account number</span><span className="font-mono font-medium text-gray-900 select-all">{w.bank_account}</span></div>
+                          <div className="flex justify-between gap-3"><span className="text-gray-500">Account name</span><span className="font-medium text-gray-900">{w.account_name}</span></div>
                         </div>
                         {w.admin_note && <p className="text-xs text-gray-700 border border-gray-200 rounded-lg px-3 py-2">{w.admin_note}</p>}
                         {actionable && (
                           <div className="space-y-2">
-                            <textarea value={adminNote} onChange={e => setAdminNote(e.target.value)} rows={2} placeholder="Nota admin (pilihan; rujukan pindahan, sebab tolak)"
+                            <textarea value={adminNote} onChange={e => setAdminNote(e.target.value)} rows={2} placeholder="Admin note (optional: transfer reference, reason for rejection)"
                               className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-gray-300 resize-none" />
                             <div className="flex gap-2 flex-wrap">
                               {w.status === 'pending' && (
                                 <button onClick={() => updateWithdrawal(w.id, 'approved')} disabled={loading === w.id}
-                                  className="px-3.5 py-2 border border-gray-200 text-gray-700 text-sm font-semibold rounded-xl hover:bg-gray-50 disabled:opacity-50">Luluskan</button>
+                                  className="px-3.5 py-2 border border-gray-200 text-gray-700 text-sm font-semibold rounded-xl hover:bg-gray-50 disabled:opacity-50">Approve</button>
                               )}
                               <button onClick={() => updateWithdrawal(w.id, 'paid')} disabled={loading === w.id}
-                                className="px-3.5 py-2 bg-gray-900 text-white text-sm font-semibold rounded-xl hover:bg-gray-800 disabled:opacity-50">{loading === w.id ? '…' : 'Tandakan dibayar'}</button>
+                                className="px-3.5 py-2 bg-gray-900 text-white text-sm font-semibold rounded-xl hover:bg-gray-800 disabled:opacity-50">{loading === w.id ? '…' : 'Mark as paid'}</button>
                               <button onClick={() => updateWithdrawal(w.id, 'rejected')} disabled={loading === w.id}
-                                className="px-3.5 py-2 border border-gray-200 text-gray-600 text-sm font-semibold rounded-xl hover:bg-gray-50 disabled:opacity-50">Tolak (pulang baki)</button>
+                                className="px-3.5 py-2 border border-gray-200 text-gray-600 text-sm font-semibold rounded-xl hover:bg-gray-50 disabled:opacity-50">Reject (return balance)</button>
                             </div>
                           </div>
                         )}
@@ -510,40 +426,43 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
         </div>
       )}
 
-      {/* ── TETAPAN ── */}
-      {tab === 'tetapan' && (
+      {/* ── SETTINGS ── */}
+      {tab === 'settings' && (
         <div className="bg-white rounded-2xl border border-gray-200 p-5 max-w-xl space-y-5">
           <div className="flex items-center gap-2">
             <Settings2 className="h-4 w-4 text-gray-500" />
-            <h2 className="text-sm font-semibold text-gray-900">Tetapan program</h2>
+            <h2 className="text-sm font-semibold text-gray-900">Program settings</h2>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <Cfg label="Tempoh tahan (hari)" hint="Selepas dihantar & dibayar">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Cfg label="Hold period (days)" hint="After delivered & paid">
               <input type="number" min={0} max={60} value={cfg.holdDays} onChange={e => setCfg(c => ({ ...c, holdDays: e.target.value }))} className={inputCls} />
             </Cfg>
-            <Cfg label="Tetingkap klik (hari)" hint="Beli dalam tempoh ini dikira">
+            <Cfg label="Click window (days)" hint="Purchases within this period count">
               <input type="number" min={1} max={365} value={cfg.windowDays} onChange={e => setCfg(c => ({ ...c, windowDays: e.target.value }))} className={inputCls} />
             </Cfg>
-            <Cfg label="Minimum pengeluaran (RM)" hint="Baki minimum untuk mohon">
+            <Cfg label="Minimum withdrawal (RM)" hint="Minimum balance to request">
               <input type="number" min={1} step="1" value={cfg.minWithdraw} onChange={e => setCfg(c => ({ ...c, minWithdraw: e.target.value }))} className={inputCls} />
+            </Cfg>
+            <Cfg label="Clawback window (days)" hint="Refund within this many days of delivery deducts a credited commission; later refunds are absorbed by the company. 0 = always deduct">
+              <input type="number" min={0} max={365} step="1" value={cfg.clawbackDays} onChange={e => setCfg(c => ({ ...c, clawbackDays: e.target.value }))} className={inputCls} />
             </Cfg>
           </div>
           <label className="flex items-start gap-3 cursor-pointer">
             <input type="checkbox" checked={cfg.notifyWa} onChange={e => setCfg(c => ({ ...c, notifyWa: e.target.checked }))} className="mt-0.5 h-4 w-4 accent-gray-900" />
             <span>
-              <span className="block text-sm font-medium text-gray-900">WhatsApp kepada affiliate</span>
-              <span className="block text-xs text-gray-500">Bila komisen dikreditkan dan bila pengeluaran dibayar/ditolak. Lalai mati (dasar WA: hantar minimum).</span>
+              <span className="block text-sm font-medium text-gray-900">WhatsApp to affiliates</span>
+              <span className="block text-xs text-gray-500">When commission is credited and when a withdrawal is paid or rejected. Off by default (WhatsApp policy: send the minimum).</span>
             </span>
           </label>
           <div className="flex items-center gap-3">
             <button onClick={saveSettings} disabled={savingCfg} className="px-3.5 py-2 bg-gray-900 text-white text-sm font-semibold rounded-xl hover:bg-gray-800 disabled:opacity-50">
-              {savingCfg ? 'Menyimpan…' : 'Simpan'}
+              {savingCfg ? 'Saving…' : 'Save'}
             </button>
-            <p className="text-xs text-gray-500">Kadar komisen diset pada setiap produk: Products → Komisen Affiliate (%).</p>
+            <p className="text-xs text-gray-500">Commission rates are set per product: Products → Komisen Affiliate (%).</p>
           </div>
           <div className="border-t border-gray-100 pt-4 text-xs text-gray-500 space-y-1">
-            <p className="flex items-center gap-1.5"><MousePointerClick className="h-3.5 w-3.5" /> Klik direkod di pelayan bila pelanggan buka pautan ?aff=KOD (produk, halaman promo, atau kedai).</p>
-            <p className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> Cron setiap jam kredit komisen yang cukup tempoh tahan, selepas semak semula order tidak refund/batal.</p>
+            <p className="flex items-center gap-1.5"><MousePointerClick className="h-3.5 w-3.5" /> Clicks are recorded server-side when a customer opens a ?aff=CODE link (product, promo page or store).</p>
+            <p className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> An hourly cron credits commission past its hold period, after re-checking the order is not refunded or cancelled.</p>
           </div>
         </div>
       )}

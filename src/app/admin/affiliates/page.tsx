@@ -13,20 +13,18 @@ async function getData(): Promise<AdminAffData> {
   const sb = createAdminClient()
   const since30 = new Date(Date.now() - 30 * DAY).toISOString()
 
-  const [profilesRes, wdRes, settings, appsRes, attrRes, clicksRes] = await Promise.all([
+  // Affiliate sahaja (17 Dis 2026: pelanggan daftar sendiri di /affiliate/join — seksyen "jadikan
+  // pelanggan affiliate" & tab permohonan dibuang; senarai tidak lagi terkena had 1000 baris profil).
+  const [profilesRes, wdRes, settings, attrRes, clicksRes] = await Promise.all([
     sb.from('profiles')
       .select('id, full_name, email, phone, is_affiliate, affiliate_balance, referral_code, created_at')
-      .eq('is_admin', false)
+      .eq('is_affiliate', true)
       .order('created_at', { ascending: false }),
     sb.from('affiliate_withdrawals')
       .select('*, affiliate:profiles!affiliate_withdrawals_affiliate_id_fkey(full_name, email, phone)')
       .order('requested_at', { ascending: false })
       .limit(300),
     getAppSettings(),
-    sb.from('affiliate_applications')
-      .select('id, user_id, status, message, admin_note, created_at, applicant:profiles!affiliate_applications_user_id_fkey(full_name, email, phone)')
-      .eq('status', 'pending')
-      .order('created_at', { ascending: true }),
     sb.from('affiliate_attributions')
       .select('*, affiliate:profiles!affiliate_attributions_affiliate_id_fkey(full_name, email), product:products(name, slug)')
       .order('created_at', { ascending: false })
@@ -67,14 +65,13 @@ async function getData(): Promise<AdminAffData> {
     profiles: (profilesRes.data ?? []) as any[],
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     withdrawals: (wdRes.data ?? []) as any[],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    applications: (appsRes.data ?? []) as any[],
     attributions,
     clicks30ByAff,
     settings: {
       holdDays: int('affiliate_hold_days', 7),
       windowDays: int('affiliate_window_days', 30),
       minWithdraw: num(settings['affiliate_min_withdraw']) || 10,
+      clawbackDays: int('affiliate_clawback_days', 30),   // 0 = always deduct (migration 189)
       notifyWa: settings['affiliate_notify_wa'] === 'on',
     },
   }

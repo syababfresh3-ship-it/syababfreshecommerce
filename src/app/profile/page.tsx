@@ -170,8 +170,8 @@ export default async function ProfilePage() {
           <MenuRow href="/vouchers" icon={Ticket} label="Voucher Saya" />
           <MenuRow href="/wishlist" icon={Heart} label="Senarai Suka" />
           <MenuRow href="/rujukan" icon={Gift} label="Jemput Kawan" />
-          {isAffiliate && <MenuRow href="/affiliate" icon={DollarSign} label="Dashboard Affiliate" />}
-          {!isAffiliate && <MenuRow href="/jadi-ejen" icon={DollarSign} label="Program Affiliate" />}
+          {isAffiliate && <MenuRow href="/affiliate" icon={DollarSign} label="Affiliate Dashboard" />}
+          {!isAffiliate && <MenuRow href="/affiliate/join" icon={DollarSign} label="Affiliate Program" />}
         </Group>
 
         <Group title="Pesanan">

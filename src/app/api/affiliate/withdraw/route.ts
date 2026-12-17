@@ -9,10 +9,10 @@ import { sendWhatsApp } from '@/lib/murpati'
 // yang boleh berlumba dengan kredit cron. Minimum ikut app_settings.affiliate_min_withdraw.
 
 const RPC_ERR: Record<string, string> = {
-  not_affiliate:  'Akaun ini bukan affiliate',
-  min_amount:     'Amaun di bawah minimum pengeluaran',
-  pending_exists: 'Ada permintaan pengeluaran yang sedang diproses',
-  insufficient:   'Baki tidak mencukupi',
+  not_affiliate:  'This account is not an affiliate',
+  min_amount:     'Amount is below the minimum withdrawal',
+  pending_exists: 'A withdrawal request is already being processed',
+  insufficient:   'Insufficient balance',
 }
 
 export async function POST(request: Request) {
@@ -25,11 +25,11 @@ export async function POST(request: Request) {
     const { bank_name, bank_account, account_name } = body
     const amount = typeof body.amount === 'number' && isFinite(body.amount) ? Math.round(body.amount * 100) / 100 : null
 
-    if (!amount || amount <= 0) return NextResponse.json({ error: 'Amaun tidak sah' }, { status: 400 })
-    if (amount > 50000) return NextResponse.json({ error: 'Amaun melebihi had' }, { status: 400 })
-    if (!bank_name || typeof bank_name !== 'string' || bank_name.trim().length < 2) return NextResponse.json({ error: 'Nama bank tidak sah' }, { status: 400 })
-    if (!bank_account || typeof bank_account !== 'string' || !/^\d{6,20}$/.test(bank_account.trim())) return NextResponse.json({ error: 'No. akaun bank tidak sah' }, { status: 400 })
-    if (!account_name || typeof account_name !== 'string' || account_name.trim().length < 3) return NextResponse.json({ error: 'Nama pemilik akaun tidak lengkap' }, { status: 400 })
+    if (!amount || amount <= 0) return NextResponse.json({ error: 'Invalid amount' }, { status: 400 })
+    if (amount > 50000) return NextResponse.json({ error: 'Amount exceeds the limit' }, { status: 400 })
+    if (!bank_name || typeof bank_name !== 'string' || bank_name.trim().length < 2) return NextResponse.json({ error: 'Invalid bank name' }, { status: 400 })
+    if (!bank_account || typeof bank_account !== 'string' || !/^\d{6,20}$/.test(bank_account.trim())) return NextResponse.json({ error: 'Invalid bank account number' }, { status: 400 })
+    if (!account_name || typeof account_name !== 'string' || account_name.trim().length < 3) return NextResponse.json({ error: 'Account holder name is incomplete' }, { status: 400 })
 
     const supabase = createAdminClient()
     const { data: wdId, error } = await supabase.rpc('affiliate_request_withdrawal', {
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
     })
     if (error) {
       const key = Object.keys(RPC_ERR).find(k => (error.message ?? '').includes(k))
-      return NextResponse.json({ error: key ? RPC_ERR[key] : 'Permintaan gagal. Cuba lagi.' }, { status: key ? 400 : 500 })
+      return NextResponse.json({ error: key ? RPC_ERR[key] : 'Request failed. Please try again.' }, { status: key ? 400 : 500 })
     }
 
     // Maklum admin (nombor dalaman) — best-effort

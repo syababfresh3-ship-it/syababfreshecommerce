@@ -13,7 +13,7 @@ import { getAppSettings } from '@/lib/app-settings'
 const RPC_ERR: Record<string, string> = {
   not_found:      'Permintaan tidak dijumpai',
   final:          'Permintaan ini sudah muktamad (dibayar/ditolak)',
-  bad_status:     'Status tidak sah',
+  bad_status:     'Invalid status',
   bad_transition: 'Peralihan status tidak dibenarkan',
 }
 
@@ -33,7 +33,7 @@ export async function PATCH(
 
     const { status, admin_note } = await request.json()
     if (!['approved', 'rejected', 'paid'].includes(status)) {
-      return NextResponse.json({ error: 'Status tidak sah' }, { status: 400 })
+      return NextResponse.json({ error: 'Invalid status' }, { status: 400 })
     }
 
     const { error } = await supabase.rpc('affiliate_withdrawal_set_status', {

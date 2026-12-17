@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
-import { Loader2, Gift, ChevronDown } from 'lucide-react'
+import { Loader2, Gift, ChevronDown, MailCheck } from 'lucide-react'
 
 function GoogleIcon() {
   return (
@@ -31,6 +31,9 @@ function DaftarForm() {
   const [showRefInput, setShowRefInput] = useState(false)
   const [checkingCode, setCheckingCode] = useState(false)
   const [form, setForm] = useState({ full_name: '', email: '', phone: '', password: '' })
+  // Supabase "Confirm email" hidup → signUp pulang tanpa sesi; tunjuk arahan semak emel (dulu toast
+  // "berjaya" + redirect ke page yang perlukan log masuk, cth /affiliate/join tunjuk "Create account" semula).
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null)
 
   // Auto-lookup referrer name when code comes from URL param
   useEffect(() => {
@@ -90,16 +93,30 @@ function DaftarForm() {
     setLoading(true)
     const supabase = createClient()
 
+    // Pautan pengesahan emel → /auth/callback (tukar kod ke sesi, rekod rujukan) → terus ke destinasi
+    // asal (cth /affiliate/join). Dulu redirect_to = root tapak dan pengguna tersasar selepas sahkan.
+    const confirmUrl = new URL(`${window.location.origin}/auth/callback`)
+    confirmUrl.searchParams.set('next', redirectTo)
+    if (refCode) confirmUrl.searchParams.set('ref', refCode)
+
     const { data, error } = await supabase.auth.signUp({
       email: form.email,
       password: form.password,
       options: {
         data: { full_name: form.full_name, phone: form.phone || null },
+        emailRedirectTo: confirmUrl.toString(),
       },
     })
 
     if (error) {
       toast.error(error.message)
+      setLoading(false)
+      return
+    }
+
+    // Tiada sesi = pengesahan emel diperlukan (atau emel sudah wujud — Supabase sengaja tak bezakan).
+    if (!data.session) {
+      setPendingEmail(form.email)
       setLoading(false)
       return
     }
@@ -122,6 +139,32 @@ function DaftarForm() {
   }
 
   const hasValidCode = refCode.length >= 4 && referrerName !== null
+  const loginHref = redirectTo !== '/' ? `/login?redirect=${encodeURIComponent(redirectTo)}` : '/login'
+
+  if (pendingEmail) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+        <div className="w-full max-w-sm">
+          <div className="text-center mb-8">
+            <h1 className="text-2xl font-bold text-gray-900">SyababFresh</h1>
+            <p className="text-gray-500 text-sm mt-1">Sahkan emel anda</p>
+          </div>
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 text-center">
+            <MailCheck className="h-8 w-8 text-gray-700 mx-auto mb-3" />
+            <p className="text-sm text-gray-900 font-medium">Pautan pengesahan dihantar ke</p>
+            <p className="text-sm font-semibold text-gray-900 break-all mt-0.5">{pendingEmail}</p>
+            <p className="text-sm text-gray-500 mt-3">
+              Klik pautan dalam emel itu untuk aktifkan akaun. Selepas itu anda dibawa terus ke {redirectTo === '/' ? 'laman utama' : 'halaman yang anda tuju'}.
+              Tiada emel dalam seminit dua? Semak folder spam.
+            </p>
+            <Link href={loginHref} className="mt-5 inline-flex items-center justify-center w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+              Dah sahkan? Log masuk
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
@@ -172,7 +215,8 @@ function DaftarForm() {
             <div className="flex-1 h-px bg-gray-100" />
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {/* method="post": kalau JS belum hidrat, submit asli tidak letak kata laluan dalam URL / log pelayan */}
+          <form onSubmit={handleSubmit} method="post" className="space-y-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1.5">Nama Penuh</label>
               <input name="full_name" value={form.full_name} onChange={handleChange} required
@@ -251,7 +295,7 @@ function DaftarForm() {
 
           <p className="text-center text-sm text-gray-500 mt-4">
             Dah ada akaun?{' '}
-            <Link href={redirectTo !== '/' ? `/login?redirect=${encodeURIComponent(redirectTo)}` : '/login'} className="text-red-600 font-medium hover:underline">
+            <Link href={loginHref} className="text-red-600 font-medium hover:underline">
               Log Masuk
             </Link>
           </p>

@@ -89,11 +89,12 @@ export const AFF_SOURCES: { key: string; label: string }[] = [
   { key: 'tiktok', label: 'TikTok' },
   { key: 'tg', label: 'Telegram' },
   { key: 'x', label: 'X' },
-  { key: 'lain', label: 'Lain-lain' },
+  { key: 'lain', label: 'Other' },
 ]
 const SOURCE_RE = /^[a-z0-9_-]{1,20}$/
+// Label dashboard dalam Bahasa Inggeris (keputusan pemilik 17 Dis 2026).
 const OTHER_SOURCE_LABEL: Record<string, string> = {
-  direct: 'Terus / tanpa perujuk', google: 'Google', youtube: 'YouTube', web: 'Laman lain',
+  direct: 'Direct / no referrer', google: 'Google', youtube: 'YouTube', web: 'Other websites',
 }
 
 /** Normalisasi ?src= dari URL / badan permintaan; null jika bukan bentuk yang sah. */

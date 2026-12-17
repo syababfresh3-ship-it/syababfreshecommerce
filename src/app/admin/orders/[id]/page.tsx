@@ -10,7 +10,16 @@ import { ShipmentPanel } from './shipment-panel'
 import { ReceiptActions } from '../receipt-actions'
 import { InvoiceActions } from './invoice-actions'
 import { DeliveryAddressEdit } from './delivery-address-edit'
+import { ApprovalBanner } from './approval-banner'
 import { shippingOptionSuffix } from '@/lib/delivery-quote-core'
+
+// Komisen affiliate pesanan ini (migration 139/165) + profil affiliate — dipaparkan dalam kad "Affiliate".
+type AffRow = {
+  id: string; affiliate_id: string; product_id: string | null; line_subtotal: number; rate: number; amount: number
+  status: string; credit_after: string | null; reversed_reason: string | null
+  affiliate: { id: string; full_name: string | null; referral_code: string | null } | null
+  productName: string | null
+}
 
 async function getOrder(id: string) {
   const supabase = createClient()
@@ -21,13 +30,41 @@ async function getOrder(id: string) {
     .single()
   if (!order) return null
 
-  const [{ data: profile }, { data: shipment }, { data: carriers }] = await Promise.all([
+  const [{ data: profile }, { data: shipment }, { data: carriers }, attrRes] = await Promise.all([
     supabase.from('profiles').select('full_name, phone, email').eq('id', order.user_id).single(),
     supabase.from('order_shipments').select('*, shipping_carriers(*)').eq('order_id', id).is('refund_id', null).maybeSingle(),
     supabase.from('shipping_carriers').select('*').eq('is_active', true).order('sort_order'),
+    // Affiliate: siapa rujuk pesanan ini + komisen (dulu tiada di detail pesanan; cubaan 17 Dis 2026). Tahan ralat → kosong.
+    supabase.from('affiliate_attributions')
+      .select('id, affiliate_id, product_id, line_subtotal, rate, amount, status, credit_after, reversed_reason')
+      .eq('order_source', 'order').eq('order_id', id),
   ])
 
-  return { ...order, profiles: profile ?? null, shipment: shipment ?? null, carriers: carriers ?? [] }
+  // Profil affiliate dibaca berasingan — tiada FK dalam cache skema PostgREST untuk embed dari orders.
+  const attrs = (attrRes.data ?? []) as Omit<AffRow, 'affiliate' | 'productName'>[]
+  const affIds = [...new Set(attrs.map(a => a.affiliate_id))]
+  const { data: affProfiles } = affIds.length
+    ? await supabase.from('profiles').select('id, full_name, referral_code').in('id', affIds)
+    : { data: [] as AffRow['affiliate'][] }
+  const items = (order.order_items ?? []) as { product_id: string | null; product_name: string | null }[]
+  const affiliate: AffRow[] = attrs.map(a => ({
+    ...a,
+    affiliate: (affProfiles ?? []).find(p => p?.id === a.affiliate_id) ?? null,
+    productName: items.find(i => i.product_id === a.product_id)?.product_name ?? null,
+  }))
+
+  return { ...order, profiles: profile ?? null, shipment: shipment ?? null, carriers: carriers ?? [], affiliate }
+}
+
+// Label status komisen — selari dengan dashboard affiliate (statusOf).
+function affStatusLabel(a: AffRow): string {
+  if (a.status === 'credited') return 'Credited'
+  if (a.status === 'reversed') return `Reversed · ${(a.reversed_reason ?? 'cancelled').replace(/^order_/, '').replace(/_/g, ' ')}`
+  if (a.credit_after) {
+    const t = new Date(a.credit_after)
+    return t.getTime() > Date.now() ? `On hold until ${t.toLocaleDateString('en-MY')}` : 'Crediting soon'
+  }
+  return 'Awaiting delivery'
 }
 
 // Badge status — warna + label untuk pil status di header.
@@ -93,6 +130,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         </div>
       </div>
 
+      {/* Pesanan COD/bank PERTAMA pelanggan — Lulus/Tolak di sini (dulu hanya /admin/fulfillment yang disorok dari sidebar) */}
+      {order.needs_approval && (
+        <ApprovalBanner orderId={order.id} paymentMethod={order.payment_method} total={Number(order.total)} />
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
         {/* Customer Info */}
         <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5">
@@ -146,6 +188,46 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           })()}
         </div>
       </div>
+
+      {/* Affiliate (migration 139/165): siapa yang rujuk pesanan ini dan komisennya — dulu tiada di detail pesanan */}
+      {(order.affiliate as AffRow[]).length > 0 && (() => {
+        const rows = order.affiliate as AffRow[]
+        const people = [...new Map(rows.map(a => [a.affiliate_id, a.affiliate] as const)).values()]
+        const live = rows.filter(a => a.status !== 'reversed').reduce((s, a) => s + Number(a.amount), 0)
+        // Pesanan refund/batal tetapi komisen masih credited = refund di luar tetingkap clawback (migration 189) — syarikat tanggung.
+        const refundedOrder = ['cancelled', 'refunded'].includes(String(order.status)) || String(order.payment_status) === 'refunded'
+        return (
+          <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5 mb-4">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <h2 className="font-semibold text-gray-900">Affiliate</h2>
+              <Link href="/admin/affiliates" className="text-xs font-medium text-gray-600 hover:text-gray-900 underline underline-offset-2">Open Affiliate</Link>
+            </div>
+            <dl className="space-y-1.5 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-gray-500">Referred by</dt>
+                <dd className="text-gray-900 font-medium text-right">
+                  {people.map((p, i) => (
+                    <span key={p?.id ?? i}>
+                      {i > 0 && ', '}{p?.full_name ?? 'Affiliate'}
+                      {p?.referral_code && <span className="font-mono text-xs text-gray-500 ml-1.5">{p.referral_code}</span>}
+                    </span>
+                  ))}
+                </dd>
+              </div>
+              {rows.map(a => (
+                <div key={a.id} className="flex justify-between gap-3">
+                  <dt className="text-gray-500 truncate">{a.productName ?? 'Product'} · {(Number(a.rate) * 100).toFixed(1)}% of RM{Number(a.line_subtotal).toFixed(2)}</dt>
+                  <dd className="text-gray-900 tabular-nums shrink-0">RM{Number(a.amount).toFixed(2)} <span className="text-xs text-gray-500">· {affStatusLabel(a)}{refundedOrder && a.status === 'credited' ? ' · kept, refund outside clawback window' : ''}</span></dd>
+                </div>
+              ))}
+              <div className="flex justify-between pt-1.5 border-t border-gray-100 font-semibold text-gray-900">
+                <dt>Total commission</dt>
+                <dd className="tabular-nums">RM{live.toFixed(2)}</dd>
+              </div>
+            </dl>
+          </div>
+        )
+      })()}
 
       {/* Delivery Address + Slot / Pickup — edit inline (alamat + poskod).
           Sentiasa dipapar (dulu disorok bila tiada alamat) supaya alamat yang

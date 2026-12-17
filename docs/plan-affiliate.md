@@ -89,3 +89,43 @@ Pemilik: "perlu login khusus & page untuk monitor order dan pautan mana orang ma
   tanda `src=wa`; capture hantar `src` + hos perujuk; API simpan + peranti (mobile/desktop). Kad "Dari mana klik datang" (30 hari,
   teka dari perujuk bila tiada `src`: fb/ig/tiktok/wa/tg/x/google/youtube, tiada perujuk = "Terus") + "Klik terkini" (20, sasaran ·
   saluran · peranti · masa). Kod tahan sebelum migration 188 (insert/select jatuh balik tanpa lajur baharu).
+
+**Bahasa dashboard — 17 Dis 2026:** pemilik "dashboard tu semua kena in english, lebih mudah faham" → `/affiliate`
+(affiliate-dashboard.tsx) sepenuhnya Bahasa Inggeris, termasuk label sumber klik (lib), sasaran klik (page.tsx),
+mesej ralat `/api/affiliate/withdraw`, tajuk header "Affiliate Dashboard" dan menu Akaun. Page mohon `/jadi-ejen`,
+`/jadi-affiliate` dan admin kekal Melayu.
+
+**Daftar sendiri + admin BI — 17 Dis 2026 petang:** pemilik: "page admin pun jadikan english; pelanggan affiliate tu tak perlu
+ada, bagi diorang register sendiri". → (1) Page sertai awam kini `/affiliate/join` (BI, daftar sendiri satu klik via
+POST `/api/affiliate/signup`: set `is_affiliate`, pastikan `referral_code`, rekod `affiliate_applications` status approved
+sebagai audit, WA admin tanpa emoji); `/jadi-ejen` → redirect; `/jadi-affiliate` (token) BI. (2) Admin `/admin/affiliates`
+BI; seksyen "Jadikan pelanggan affiliate" + tab Permohonan + kad "Permohonan baharu" DIBUANG; senarai affiliate ada carian &
+tarikh sertai; profiles ditapis `is_affiliate=true` (tiada lagi had 1000). API lama apply/applications kekal (tidak dipakai UI).
+Pautan jemputan admin kekal. Menu Akaun/footer → "Affiliate Program" /affiliate/join; sitemap & FAQ borong dikemas kini.
+
+## Cubaan hujung-ke-hujung (17 Dis 2026, local :3006 → DB prod, data ujian dipadam)
+
+Laluan diuji sebagai pengguna sebenar dalam Chrome (akaun affiliate di `127.0.0.1:3006`, sesi admin pemilik di `localhost:3006` — cookie berasingan; `allowedDevOrigins: ['127.0.0.1']` ditambah dalam `next.config.ts`):
+
+1. `/affiliate/join` → "Create account and join" → `/daftar?redirect=/affiliate/join` → daftar.
+2. Log masuk → "Join the program" → dashboard (kod BEC2E9), pilih Jus Delima, saluran WhatsApp → pautan `?aff=KOD&src=wa`.
+3. Sebagai tetamu klik pautan → `affiliate_clicks` (source `wa`, device `desktop`) + `localStorage sf_aff`.
+4. Pilih varian 24 botol RM259 → troli (item bawa `affCode/affAt/affClick`) → log masuk pembeli → checkout COD → `affiliate_attributions` pending RM12.95 (5%).
+5. Admin lulus pesanan COD pertama (Fulfillment) → stok varian ditolak sekali → status Delivered → `credit_after` = +7 hari, mata loyalty 259.
+6. Tempoh tahan disimulasi (credit_after ← now) → cron `/api/cron/affiliate-credit` → credited, baki RM12.95.
+7. Dashboard → Withdraw RM12.95 (Maybank, nama) → `affiliate_withdrawals` pending, baki 0 → Admin › Affiliate › Withdrawals: Approve → Mark as paid (nota rujukan) → dashboard tunjuk "Paid".
+
+**Pepijat ditemui & dibaiki:** `PATCH /api/admin/orders/[id]` (action approve/reject) dan `GET` embed `profiles(...)` dari `orders` — tiada FK orders→profiles dalam cache skema PostgREST, query gagal → **kelulusan COD kedai sentiasa 400** ("Pesanan tidak memerlukan kelulusan"); GET sentiasa 404. Profil kini dibaca berasingan.
+
+**Lopong yang dibaiki (17 Dis 2026 malam, belum commit):**
+- Kelulusan COD/bank pertama kedai dipusatkan dalam `lib/order-approval.ts` (`approveStorefrontOrder`): tuntut `finalized_at` sekali (atomik; cancel kemudian pulangkan stok — dulu stok hilang), tolak stok, **tolak mata ditebus & kira guna promo** (dulu terlepas sebab checkout tak panggil `/finalize` untuk pesanan kelulusan), sahkan status, emel pengesahan. Dipanggil oleh `action:'approve'` DAN bila dropdown status pindah pesanan menunggu kelulusan ke confirmed/preparing/delivering/delivered (dulu dropdown pintas). Cancelled/refunded melalui dropdown = tolak (`needs_approval=false`). Tolak juga reverse komisen affiliate pending (dulu tergantung "Awaiting delivery").
+- Butang Approve/Reject untuk pesanan kedai dalam senarai Orders (mobile + desktop; label "Approve COD") dan banner di detail pesanan `/admin/orders/[id]` — tidak lagi perlu `/admin/fulfillment` yang disorok. `sfCols` senarai tambah `needs_approval`.
+- Detail pesanan admin: kad **Affiliate** (siapa rujuk + kod, produk · kadar · asas, komisen, status tahan/kredit/reversed, jumlah). Profil affiliate dibaca berasingan (tiada FK dalam cache skema).
+- `/daftar`: `emailRedirectTo` → `/auth/callback?next=<destinasi>&ref=<kod>` (pautan pengesahan bawa balik ke `/affiliate/join`, bukan root); tiada sesi selepas signUp → kad "Sahkan emel anda" dengan alamat + pautan log masuk (dulu toast berjaya + redirect ke page yang perlukan log masuk). `/login?error=invalid_link` tunjuk notis (pautan luput / peranti lain).
+- Borang `/daftar` & `/login` (log masuk + reset) `method="post"` — submit asli tanpa JS tidak letak kata laluan dalam URL/log.
+- Dashboard affiliate: Withdraw scroll ke borang (`useRef` + `scrollIntoView`); selepas hantar permintaan `router.refresh()` (tab kekal Withdrawals; dulu `location.reload()` → Orders). Admin › Affiliate: `router.refresh()` selepas Approve/Reject/Paid/Remove (tab kekal). Nota harga tab Links & page sertai: produk bervarian tunjuk harga varian terendah + "from" (dulu harga asas RM15 walhal 24 botol RM259).
+
+**Keputusan pemilik 17 Dis 2026 malam:**
+- Minimum keluar KEKAL RM10 (kadar 1% am + 5% produk pilihan).
+- Baki negatif selepas refund: komisen yang sudah dibayar keluar KEKAL ditolak (clawback, norma Shopee/TikTok/Amazon), ditampung komisen baharu, tiada kutipan manual. Kini dipaparkan — dashboard kotak "Balance owed" + bullet Guide; admin label "owed · refund after payout" bawah baki merah. **Had tempoh clawback DIPUTUSKAN (pemilik, malam yang sama): refund >30 hari selepas delivered ditanggung syarikat** → `supabase/189_affiliate_clawback_window.sql` (MENUNGGU pemilik jalankan; kod app tahan tanpa ia — hanya tetapan & teks): fungsi `affiliate_clawback_days()` (app_settings `affiliate_clawback_days`, kosong = 30, `0` = tiada had, 1..365); `affiliate_reverse_order` & `affiliate_credit_due` langkah C hanya tarik balik baris credited yang anchor (credit_after − tahan semasa, jatuh balik credited_at/created_at) ≥ now − N hari; pending sentiasa dibatalkan; lewat → kekal credited, baki tak disentuh. DIUJI Postgres 18 tempatan (stub): lalai/45/kosong/0/999 → 30/45/30/null/365; sapuan C 30 hari (dalam → reversed order_refunded, luar → kekal), idempoten, had 0 → semua ditarik, RPC hook n=1 (recent reversed, old kekal, pending reversed), sempadan tepat 30 hari masih ditarik. UI: Admin › Settings medan "Clawback window (days)" (grid 2 lajur), dashboard kotak owed + Guide sebut N hari, page sertai "Good to know", detail pesanan admin label "kept, refund outside clawback window".
+- Checkout: draf borang DISIMPAN (`lib/checkout-draft.ts`, localStorage 24 jam: nama/telefon/emel/alamat/nota/kaedah bayaran, poskod/bandar/negeri manual, kaedah terima, tarikh ambil, pilihan kurier) — pulih selepas Log masuk / muat semula / balik dari gateway gagal; dikosongkan bila pesanan berjaya (3 laluan + `PendingCartClear`). Draf menang ke atas `sf_mode` troli & `sf_postcode`; kaedah bayaran yang tidak lagi aktif jatuh ke pilihan pertama; slot penghantaran tidak dipulihkan. OTP COD memang kekal 30 hari di pelayan (`cod_verified_phones`), bukan punca.

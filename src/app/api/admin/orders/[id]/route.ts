@@ -2,11 +2,11 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/supabase/require-admin'
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
-import { sendOrderConfirmationEmail } from '@/lib/zeptomail'
 import { reverseOrderLoyalty } from '@/lib/loyalty-reverse'
 import { restoreStorefrontOrderStock } from '@/lib/stock'
 import { canTransition, transitionError } from '@/lib/order-status'
 import { handleOrderDelivered, handleOrderPaid, reverseAffiliateAttributions } from '@/lib/order-delivered'
+import { approveStorefrontOrder } from '@/lib/order-approval'
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   // Audit §0.3: dulu tiada auth — sesiapa dengan UUID dapat alamat/telefon/email pelanggan
@@ -17,15 +17,23 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const { data, error } = await supabase
     .from('orders')
     .select(`
-      id, order_number, status, total, payment_status, payment_method, delivery_address, delivery_slot, notes, created_at, updated_at, admin_notes,
-      order_items(id, product_name, variant_name, quantity, unit_price, subtotal),
-      profiles(full_name, phone, email)
+      id, user_id, order_number, status, total, payment_status, payment_method, delivery_address, delivery_slot, notes, created_at, updated_at, admin_notes,
+      order_items(id, product_name, variant_name, quantity, unit_price, subtotal)
     `)
     .eq('id', id)
     .single()
   if (error || !data) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  return NextResponse.json(data)
+  // Profil pelanggan dibaca berasingan — tiada FK orders→profiles dalam cache skema PostgREST, jadi
+  // embed profiles(...) gagalkan seluruh query (404 untuk semua pesanan). Bentuk respons dikekalkan.
+  const { data: prof } = data.user_id
+    ? await supabase.from('profiles').select('full_name, phone, email').eq('id', data.user_id).maybeSingle()
+    : { data: null }
+  return NextResponse.json({ ...data, profiles: prof ?? null })
 }
+
+// Status yang bermaksud "pesanan diterima" — pesanan menunggu kelulusan yang dipindah ke sini melalui
+// dropdown dilalukan ke kelulusan penuh (lib/order-approval), bukan pintas.
+const APPROVE_VIA_STATUS = new Set(['confirmed', 'preparing', 'delivering', 'delivered'])
 
 export async function PATCH(
   request: Request,
@@ -50,71 +58,27 @@ export async function PATCH(
   const { status, payment_status, payment_ref, action } = body
 
   // ── First-order approval / rejection ─────────────────────────────
+  // Kelulusan penuh (stok + mata ditebus + guna promo + finalized_at + emel) dalam lib/order-approval —
+  // dikongsi dengan laluan dropdown status di bawah. Dulu: embed profiles(...) gagalkan query → 400
+  // untuk semua pesanan, dan hanya stok ditolak (ditemui semasa cubaan affiliate 17 Dis 2026).
   if (action === 'approve' || action === 'reject') {
-    const { data: order } = await supabase
-      .from('orders')
-      .select('id, user_id, total, needs_approval, payment_method, delivery_address, delivery_slot, notes, order_number, order_items(product_id, variant_id, quantity, product_name, unit_price, variant_name), profiles(full_name, email)')
-      .eq('id', id)
-      .single()
-
-    if (!order || !order.needs_approval) {
-      return NextResponse.json({ error: 'Pesanan tidak memerlukan kelulusan' }, { status: 400 })
-    }
-
     if (action === 'reject') {
+      const { data: order } = await supabase.from('orders').select('id, needs_approval').eq('id', id).single()
+      if (!order || !order.needs_approval) {
+        return NextResponse.json({ error: 'Pesanan tidak memerlukan kelulusan' }, { status: 400 })
+      }
       await supabase.from('orders').update({
         status: 'cancelled',
         needs_approval: false,
         cancelled_at: new Date().toISOString(),
       }).eq('id', id)
+      // Komisen affiliate pending pesanan yang ditolak → reversed (dulu tergantung "Awaiting delivery" selama-lamanya).
+      await reverseAffiliateAttributions(supabase, id, 'order', 'cancelled')
       return NextResponse.json({ ok: true })
     }
-
-    // Approve: deduct inventory then confirm
-    const items = order.order_items as any[]
-    const deductResults = await Promise.all(
-      items.map((item: any) =>
-        item.variant_id
-          ? supabase.rpc('deduct_variant_stock', { p_variant_id: item.variant_id, p_quantity: item.quantity })
-          : supabase.rpc('deduct_inventory', { p_product_id: item.product_id, p_quantity: item.quantity })
-      )
-    )
-
-    const failedItems = items.filter((_: any, i: number) => deductResults[i].error)
-    if (failedItems.length > 0) {
-      await supabase.from('orders').update({
-        admin_notes: `⚠️ STOK TIDAK MENCUKUPI semasa lulus pesanan. Hubungi pelanggan.`,
-      }).eq('id', id)
-    }
-
-    await supabase.from('orders').update({
-      status: 'confirmed',
-      needs_approval: false,
-      confirmed_at: new Date().toISOString(),
-    }).eq('id', id)
-
-    // Send confirmation email to customer now that order is approved
-    const profile = (order as any).profiles
-    if (profile?.email) {
-      sendOrderConfirmationEmail({
-        to: profile.email,
-        customerName: profile.full_name ?? 'Pelanggan',
-        orderNumber: (order as any).order_number,
-        items: ((order as any).order_items ?? []).map((i: any) => ({
-          name: i.product_name,
-          quantity: i.quantity,
-          unit_price: i.unit_price,
-          variant_name: i.variant_name ?? null,
-        })),
-        total: Number((order as any).total),
-        deliveryAddress: (order as any).delivery_address ?? null,
-        deliverySlot: (order as any).delivery_slot ?? null,
-        paymentMethod: (order as any).payment_method,
-        notes: (order as any).notes ?? null,
-      }).catch(err => console.error('[admin-approve] email error:', err))
-    }
-
-    return NextResponse.json({ ok: true })
+    const r = await approveStorefrontOrder(supabase, id)
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status })
+    return NextResponse.json({ ok: true, stock: r.oversold.length > 0 ? 'oversold' : 'ok' })
   }
 
   // ── Normal status update ──────────────────────────────────────────
@@ -129,13 +93,25 @@ export async function PATCH(
   }
 
   // Audit §4: peraturan peralihan (cancelled → delivered, delivered → pending ditolak)
-  const { data: current } = await supabase.from('orders').select('status').eq('id', id).single()
+  const { data: current } = await supabase.from('orders').select('status, needs_approval').eq('id', id).single()
   if (status && !canTransition(current?.status, status)) {
     return NextResponse.json({ error: transitionError(current?.status, status) }, { status: 409 })
   }
 
   const now = new Date().toISOString()
-  const update: Record<string, string | null> = {}
+  const update: Record<string, string | boolean | null> = {}
+
+  // Pesanan menunggu kelulusan (COD/bank pertama) ditukar status melalui dropdown Orders/detail:
+  // confirmed/preparing/delivering/delivered → kelulusan penuh (stok, mata, promo, emel pengesahan);
+  // cancelled/refunded → sama seperti Tolak (pintu kelulusan ditutup). Dulu dropdown pintas semuanya:
+  // stok tak ditolak dan needs_approval kekal true. 'pending' tidak mengubah apa-apa.
+  if (status && status !== 'pending' && current?.needs_approval) {
+    if (APPROVE_VIA_STATUS.has(status)) {
+      const r = await approveStorefrontOrder(supabase, id, { status })
+      if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status })
+    }
+    update.needs_approval = false
+  }
 
   if (status) {
     update.status = status
