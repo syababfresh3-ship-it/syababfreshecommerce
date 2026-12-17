@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { isSuperAdminUser } from '@/lib/supabase/require-admin'
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 
@@ -11,6 +12,7 @@ export async function POST() {
     const supabase = createAdminClient()
     const { data: me } = await supabase.from('profiles').select('is_admin').eq('id', user.id).single()
     if (!me?.is_admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (!(await isSuperAdminUser(supabase, user.id))) return NextResponse.json({ error: 'Akses super admin diperlukan', code: 'SUPER_ADMIN_REQUIRED' }, { status: 403 })   // pakej stabil 17 Dis 2026
 
     const { data, error } = await supabase
       .from('affiliate_invites')

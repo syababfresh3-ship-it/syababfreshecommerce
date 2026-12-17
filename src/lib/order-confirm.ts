@@ -5,6 +5,7 @@ import { sendAdminPush } from '@/lib/push'
 import { sendPaymentConfirmedEmail } from '@/lib/zeptomail'
 import { sendCapiPurchase, sendCapiPurchaseWhatsApp } from '@/lib/meta-capi'
 import { parsePromoNotes } from '@/lib/lp-promo-rules'
+import { handleOrderPaid, handleLpGuestPaid } from '@/lib/order-delivered'
 
 // CHIP's RSA public key may be stored as a single line (no newlines) in the
 // environment — Node's crypto.verify needs a properly wrapped PEM. Rebuild it.
@@ -38,7 +39,21 @@ export async function confirmLpGuestOrder(
     .select('id, order_number, name, phone, total, items, payment_method, promo_code_id, user_id, points_used, email, address, notes, ctwa_clid, fbc, fbp, user_agent, client_ip, landing_pages(title, slug)')
     .maybeSingle()
 
-  if (!lp) return 'already' // already processed, or id not an LP order
+  if (!lp) {
+    // Bukan 'pending' lagi (confirmed/preparing/delivering/delivered secara manual) tetapi masih unpaid → bayaran
+    // lewat: flip payment_status SAHAJA (tiada promo/stok/notifikasi semula) dan, jika sudah delivered, jalankan
+    // kesan delivered+paid (mata + komisen affiliate). Dulu kekal unpaid selamanya. Audit affiliate 17 Dis 2026.
+    const { data: late } = await supabase
+      .from('lp_guest_orders')
+      .update({ payment_status: 'paid' })
+      .eq('id', orderId)
+      .eq('payment_status', 'unpaid')
+      .in('status', ['confirmed', 'preparing', 'delivering', 'delivered'])
+      .select('id, status')
+      .maybeSingle()
+    if (late?.status === 'delivered') await handleLpGuestPaid(supabase, orderId)
+    return 'already' // already processed, or id not an LP order
+  }
 
   const order = lp as any
 
@@ -153,19 +168,29 @@ export async function confirmStorefrontOrder(
   supabase: SupabaseClient,
   orderId: string,
 ): Promise<ConfirmResult> {
+  // Flip BAYARAN sahaja (guard unpaid). Status naik ke 'confirmed' hanya jika masih pending/cancelled (langkah
+  // kedua) — order yang SUDAH confirmed/preparing/delivering/delivered (webhook CHIP lewat / reconcile) tidak
+  // lagi diundurkan ke 'confirmed'; delivered → kesan delivered+paid dijalankan. Audit affiliate 17 Dis 2026.
   const { data: updated } = await supabase
     .from('orders')
-    .update({ payment_status: 'paid', status: 'confirmed', confirmed_at: new Date().toISOString() })
+    .update({ payment_status: 'paid', confirmed_at: new Date().toISOString() })
     .eq('id', orderId)
     .eq('payment_status', 'unpaid')
     .select(`
-      id, user_id, total, order_number, payment_method,
+      id, status, user_id, total, order_number, payment_method,
       delivery_address, delivery_slot, notes, points_used, promo_code_id,
       order_items(product_id, variant_id, product_name, quantity, unit_price, variant_name)
     `)
     .maybeSingle()
 
   if (!updated) return 'already'
+
+  const prevStatus = String((updated as { status?: string | null }).status ?? '')
+  if (prevStatus === 'pending' || prevStatus === 'cancelled') {
+    await supabase.from('orders').update({ status: 'confirmed' }).eq('id', orderId).eq('status', prevStatus)
+  } else if (prevStatus === 'delivered') {
+    await handleOrderPaid(supabase, orderId)
+  }
 
   const {
     user_id, total, order_number, payment_method, delivery_address, delivery_slot, notes,

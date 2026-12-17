@@ -291,7 +291,7 @@ export async function POST(request: Request) {
   // Cap attribution affiliate (migration 139/165) — order guest/store (order_source lp_guest).
   // Telefon pembeli untuk semakan beli-sendiri; asas komisen bersih diskaun promo.
   await stampAffiliateAttributions(order.id, 'lp_guest', affLines, userId, {
-    buyerPhone: phone, orderNumber: order.order_number ?? null, grossSubtotal: subtotal, discount,
+    buyerPhone: phone, buyerEmail: customerEmail, orderNumber: order.order_number ?? null, grossSubtotal: subtotal, discount,
   })
 
   // Sprint 3F: order masuk → tandakan sesi checkout terbengkalai (email/telefon ini,

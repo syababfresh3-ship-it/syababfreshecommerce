@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCartStore } from '@/lib/stores/cart'
+import { readAff } from '@/lib/affiliate-attribution'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import { trackInitiateCheckout } from '@/lib/tracking'
@@ -696,14 +697,17 @@ export default function CheckoutPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          items: items.map(({ product, variant, quantity, affCode, affAt, affClick }) => ({
-            product_id: product.id,
-            variant_id: variant?.id ?? null,
-            quantity,
-            aff_code: affCode ?? null,   // attribution affiliate (migration 139)
-            aff_at: affAt ?? null,
-            aff_click: affClick ?? null,
-          })),
+          items: items.map(({ product, variant, quantity, affCode, affAt, affClick }) => {
+            const aff = readAff(product.slug)   // last-click MASA SUBMIT (klik selepas tambah ke troli pun dikira) — audit 17 Dis 2026
+            return {
+              product_id: product.id,
+              variant_id: variant?.id ?? null,
+              quantity,
+              aff_code: aff?.code ?? affCode ?? null,   // attribution affiliate (migration 139)
+              aff_at: aff?.at ?? affAt ?? null,
+              aff_click: aff?.click ?? affClick ?? null,
+            }
+          }),
           name: form.recipient_name.trim(),
           phone: form.phone.trim(),
           email: form.email.trim(),
@@ -746,14 +750,17 @@ export default function CheckoutPage() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        items: items.map(({ product, variant, quantity, affCode, affAt, affClick }) => ({
-          product_id: product.id,
-          variant_id: variant?.id ?? null,
-          quantity,
-          aff_code: affCode ?? null,   // attribution affiliate (migration 139)
-          aff_at: affAt ?? null,
-          aff_click: affClick ?? null,
-        })),
+        items: items.map(({ product, variant, quantity, affCode, affAt, affClick }) => {
+          const aff = readAff(product.slug)   // last-click MASA SUBMIT — audit 17 Dis 2026
+          return {
+            product_id: product.id,
+            variant_id: variant?.id ?? null,
+            quantity,
+            aff_code: aff?.code ?? affCode ?? null,   // attribution affiliate (migration 139)
+            aff_at: aff?.at ?? affAt ?? null,
+            aff_click: aff?.click ?? affClick ?? null,
+          }
+        }),
         postcode: isPickup ? null : (postcode || null),
         payment_method: form.payment_method,
         delivery_address: isPickup

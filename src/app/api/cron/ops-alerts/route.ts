@@ -5,7 +5,7 @@ export const maxDuration = 60
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { stampHeartbeat, stampHeartbeatError } from '@/lib/cron-heartbeat'
-import { getOpsAlertConfig, queueOpsAlert, opsCronText, opsStockText, opsWaOfficialText } from '@/lib/ops-alerts'
+import { getOpsAlertConfig, queueOpsAlert, opsCronText, opsStockText, opsWaOfficialText, opsAffiliateWithdrawalsText } from '@/lib/ops-alerts'
 import { setAgentStatus } from '@/lib/office'
 
 // Pemeriksa amaran operasi (lib/ops-alerts) — Vercel cron setiap 15 min (vercel.json).
@@ -14,11 +14,16 @@ import { setAgentStatus } from '@/lib/office'
 //  2) Stok rendah: produk aktif (batch belum luput + variant aktif) ≤ ambang; ulang 24 jam per produk.
 //  3) WhatsApp Official gagal (3 Dis 2026): tanya app manage GET /api/sync/wa-health (x-sync-secret) — mesej tracking/POD yang Meta
 //     tolak (deliveryState failed, cth 131042 isu bayaran) ≥ 3 dalam 2 jam atau ≥ 10 dalam 24 jam → satu mesej, ulang 6 jam.
+//  4) Affiliate (17 Dis 2026): affiliate_withdrawals status pending/approved dengan requested_at > 48 jam lalu → satu mesej
+//     ringkas (bilangan, tertua, jumlah), ulang 24 jam (kunci ops_alert_last:affiliate:withdrawals:aging). Permohonan baharu
+//     dihantar terus dari laluan API withdrawal (queueOpsAlert('affiliate', …)), bukan di sini.
 // COD menunggu kelulusan & bayaran gagal dihantar terus dari laluan order/webhook, bukan di sini.
 // Dilindungi CRON_SECRET (Bearer). Idempoten.
 const JOB = 'ops-alerts'
 const CRON_REPEAT_MS = 6 * 3600_000
 const STOCK_REPEAT_MS = 24 * 3600_000
+const AFFILIATE_AGE_MS = 48 * 3600_000
+const AFFILIATE_REPEAT_MS = 24 * 3600_000
 const MAX_LINES = 15
 
 type Heartbeat = { job: string; last_ok_at: string | null; expected_minutes: number }
@@ -112,6 +117,28 @@ export async function GET(req: Request) {
           Object.assign(out, { waOfficial: { failed2h: h.failed2h, failed24h: h.failed24h, alert: r } })
         } else if (h) Object.assign(out, { waOfficial: { failed2h: h.failed2h, failed24h: h.failed24h } })
       } catch (e) { console.error('[ops-alerts] wa-health manage gagal', e instanceof Error ? e.message : e) }
+    }
+
+    // ── 4) Affiliate: permohonan withdrawal menunggu > 2 hari (jadual affiliate_withdrawals, lajur requested_at) ──
+    if (cfg.kinds.has('affiliate')) {
+      try {
+        const cutoff = new Date(now - AFFILIATE_AGE_MS).toISOString()
+        const { data: wds, error } = await admin.from('affiliate_withdrawals')
+          .select('id, amount, requested_at')
+          .in('status', ['pending', 'approved'])
+          .lt('requested_at', cutoff)
+          .order('requested_at', { ascending: true })
+        if (error) {
+          console.error('[ops-alerts] affiliate_withdrawals gagal', error.message)
+        } else {
+          const rows = (wds ?? []) as { id: string; amount: number | string; requested_at: string }[]
+          if (rows.length) {
+            const total = rows.reduce((sum, w) => sum + (Number(w.amount) || 0), 0)
+            const r = await queueOpsAlert('affiliate', opsAffiliateWithdrawalsText({ count: rows.length, oldestAt: rows[0].requested_at, total }), { dedupeKey: 'withdrawals:aging', repeatMs: AFFILIATE_REPEAT_MS })
+            Object.assign(out, { affiliate: { aging: rows.length, total, alert: r } })
+          } else Object.assign(out, { affiliate: { aging: 0 } })
+        }
+      } catch (e) { console.error('[ops-alerts] affiliate withdrawals gagal', e instanceof Error ? e.message : e) }
     }
 
     await stampHeartbeat(admin, JOB)

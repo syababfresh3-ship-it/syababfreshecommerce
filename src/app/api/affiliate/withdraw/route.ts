@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { sendWhatsApp } from '@/lib/murpati'
+import { queueOpsAlert, opsAffiliateNewWithdrawalText } from '@/lib/ops-alerts'
 
 // POST /api/affiliate/withdraw — permohonan pengeluaran komisen.
 // Migration 165: semak baki + tolak + insert dalam SATU transaksi (RPC
@@ -44,16 +45,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: key ? RPC_ERR[key] : 'Request failed. Please try again.' }, { status: key ? 400 : 500 })
     }
 
-    // Maklum admin (nombor dalaman) — best-effort
+    // Maklum admin — best-effort, TANPA nombor akaun bank (PDPA / log gateway; pakej stabil 17 Dis 2026):
+    // (a) amaran operasi ke grup staf (jenis 'affiliate', wa_outbox, dedupe ikut id), (b) nombor dalaman ADMIN_WHATSAPP.
+    const { data: prof } = await supabase.from('profiles').select('full_name, phone').eq('id', user.id).maybeSingle()
+    const name = prof?.full_name ?? 'Affiliate'
+    queueOpsAlert('affiliate', opsAffiliateNewWithdrawalText({ amount, name, phone: prof?.phone ?? null, bankName: bank_name.trim() }), { dedupeKey: String(wdId ?? '') }).catch(() => {})
     const adminPhone = process.env.ADMIN_WHATSAPP
     if (adminPhone) {
-      const { data: prof } = await supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle()
-      const name = prof?.full_name ?? 'Affiliate'
       sendWhatsApp(adminPhone, [
         `Permintaan pengeluaran affiliate`,
-        `${name} — RM${amount.toFixed(2)}`,
-        `${bank_name.trim()} ${bank_account.trim()} (${account_name.trim()})`,
-        `Semak: panel admin → Affiliate → Pengeluaran`,
+        `${name} — RM${amount.toFixed(2)} · ${bank_name.trim()}`,
+        `Semak: panel admin → Affiliate → Withdrawals`,
       ].join('\n')).catch(() => {})
     }
 

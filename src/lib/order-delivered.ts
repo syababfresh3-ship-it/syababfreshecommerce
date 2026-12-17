@@ -13,7 +13,9 @@ import { getAppSettings } from '@/lib/app-settings'
 // Online methods (fpx / ewallet) that are still unpaid never earn points.
 export function isOrderSettled(payment_method: string | null, payment_status: string | null): boolean {
   if (payment_status === 'paid') return true
-  return payment_method === 'cod' || payment_method === 'bank_transfer'
+  // Pakej stabil 17 Dis 2026: bank_transfer TIDAK lagi dikira settled tanpa payment_status='paid' (admin
+  // tanda paid selepas semak slip → handleOrderPaid jalankan kesan delivered). Hanya COD = tunai masa hantar.
+  return payment_method === 'cod'
 }
 
 async function processReferralReward(supabase: SupabaseClient, userId: string, orderId: string) {

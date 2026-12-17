@@ -24,6 +24,7 @@ export type AffLine = {
 
 export type AffStampOpts = {
   buyerPhone?: string | null
+  buyerEmail?: string | null      // semakan beli-sendiri ikut emel (pakej stabil 17 Dis 2026)
   orderNumber?: string | null
   lpSlug?: string | null
   grossSubtotal?: number | null   // jumlah semua baris sebelum diskaun
@@ -32,6 +33,7 @@ export type AffStampOpts = {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const r2 = (n: number) => Math.round(n * 100) / 100
+const normEmail = (e?: string | null) => (e ?? '').trim().toLowerCase() || null
 
 export async function stampAffiliateAttributions(
   orderId: string,
@@ -60,7 +62,7 @@ export async function stampAffiliateAttributions(
     const clickIds = [...new Set(coded.map(l => l.aff_click).filter((c): c is string => !!c && UUID_RE.test(c)))]
 
     const [affRes, prodRes, clickRes] = await Promise.all([
-      admin.from('profiles').select('id, referral_code, phone').in('referral_code', codes).eq('is_affiliate', true),
+      admin.from('profiles').select('id, referral_code, phone, email').in('referral_code', codes).eq('is_affiliate', true),
       admin.from('products').select('id, affiliate_pct').in('id', pids),
       clickIds.length
         ? admin.from('affiliate_clicks').select('id, affiliate_id, created_at').in('id', clickIds)
@@ -70,6 +72,7 @@ export async function stampAffiliateAttributions(
     const rateById = new Map((prodRes.data ?? []).map(p => [p.id as string, Math.min(1, Math.max(0, Number(p.affiliate_pct) || 0))]))
     const clickById = new Map((clickRes.data ?? []).map(c => [c.id as string, c]))
     const buyerPhone = normalizePhone(opts.buyerPhone)
+    const buyerEmail = normEmail(opts.buyerEmail)
 
     // Gabung ikut (produk × affiliate) — elak pelanggaran unique bila banyak baris sama.
     const agg = new Map<string, { product_id: string; affiliate_id: string; gross: number; clickedAt: number; clickId: string | null }>()
@@ -80,6 +83,7 @@ export async function stampAffiliateAttributions(
       if (aff.id === buyerId) continue                              // beli sendiri (akaun)
       const affPhone = normalizePhone(aff.phone)
       if (buyerPhone && affPhone && buyerPhone === affPhone) continue // beli sendiri (telefon — guest)
+      if (buyerEmail && normEmail(aff.email) === buyerEmail) continue   // beli sendiri (emel — akaun lain / tetamu)
 
       // Tetingkap: masa klik pelayan diutamakan; fallback aff_at klien (mesti ada & munasabah).
       let clickedAt: number | null = null

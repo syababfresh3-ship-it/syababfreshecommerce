@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { isSuperAdminUser } from '@/lib/supabase/require-admin'
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { revalidateTag } from 'next/cache'
@@ -15,6 +16,10 @@ export async function PATCH(request: Request) {
 
     const { key, value } = await request.json()
     if (!key || value === undefined) return NextResponse.json({ error: 'key dan value diperlukan' }, { status: 400 })
+    // Kunci ekonomi affiliate (hold/min/clawback/notify) hanya super admin — page /admin/affiliates pun super-only (pakej stabil 17 Dis 2026).
+    if (String(key).startsWith('affiliate_') && !(await isSuperAdminUser(supabase, user.id))) {
+      return NextResponse.json({ error: 'Akses super admin diperlukan', code: 'SUPER_ADMIN_REQUIRED' }, { status: 403 })
+    }
 
     const { error } = await supabase
       .from('app_settings')

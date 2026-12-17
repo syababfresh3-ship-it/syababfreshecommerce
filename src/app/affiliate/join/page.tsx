@@ -24,7 +24,7 @@ function intSetting(s: Record<string, string>, key: string, dflt: number, min: n
   return Number.isFinite(n) && n >= min && n <= max ? n : dflt
 }
 
-async function load(): Promise<{ loggedIn: boolean; userName: string | null; products: JoinProduct[]; baseRate: { pct: number; count: number } | null; terms: JoinTerms }> {
+async function load(): Promise<{ loggedIn: boolean; userName: string | null; blocked: boolean; products: JoinProduct[]; baseRate: { pct: number; count: number } | null; terms: JoinTerms }> {
   const [supabase, settings] = await Promise.all([createClient(), getAppSettings()])
   const { data: { user } } = await supabase.auth.getUser()
   const db = createAdminClient()
@@ -64,11 +64,17 @@ async function load(): Promise<{ loggedIn: boolean; userName: string | null; pro
   const products = featured.length ? featured : all.slice(0, 6)
   const baseRate = all.length ? { pct: minPct, count: featured.length ? atBase.length : Math.max(0, all.length - products.length) } : null
 
-  if (!user) return { loggedIn: false, userName: null, products, baseRate, terms }
+  if (!user) return { loggedIn: false, userName: null, blocked: false, products, baseRate, terms }
 
   const { data: profile } = await db.from('profiles').select('full_name, is_affiliate').eq('id', user.id).single()
+  // Blocked accounts (profiles.affiliate_blocked_at, added by a later migration) see a notice instead of the
+  // join button. Separate, tolerant query: if the column does not exist yet the query errors → treated as not
+  // blocked. Checked before the is_affiliate redirect so a blocked account never lands on the dashboard from here.
+  const { data: blockRow, error: blockErr } = await db.from('profiles').select('affiliate_blocked_at').eq('id', user.id).maybeSingle()
+  const blockedAt = blockErr ? null : ((blockRow as { affiliate_blocked_at?: string | null } | null)?.affiliate_blocked_at ?? null)
+  if (blockedAt) return { loggedIn: true, userName: profile?.full_name ?? null, blocked: true, products, baseRate, terms }
   if (profile?.is_affiliate) redirect('/affiliate')
-  return { loggedIn: true, userName: profile?.full_name ?? null, products, baseRate, terms }
+  return { loggedIn: true, userName: profile?.full_name ?? null, blocked: false, products, baseRate, terms }
 }
 
 export default async function AffiliateJoinPage() {

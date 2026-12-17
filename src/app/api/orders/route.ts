@@ -365,6 +365,7 @@ export async function POST(request: Request) {
     const sepIdx = firstAddrLine.indexOf(' | ')
     await stampAffiliateAttributions(order.id, 'order', affLines, user.id, {
       buyerPhone: sepIdx > 0 ? firstAddrLine.substring(sepIdx + 3).trim() : null,
+      buyerEmail: user.email ?? null,
       orderNumber: order.order_number ?? null,
       grossSubtotal: subtotal,
       discount: Number(promoDiscount || 0) + Number(pointsDiscount || 0),

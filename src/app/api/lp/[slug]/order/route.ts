@@ -510,7 +510,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
         aff_code: aff.code, aff_at: typeof aff.at === 'number' ? aff.at : null, aff_click: typeof aff.click === 'string' ? aff.click : null,
       })),
       userId,
-      { buyerPhone: phone, orderNumber: order.order_number ?? null, lpSlug: slug, grossSubtotal: subtotal, discount: Number(discount || 0) + Number(pointsDiscount || 0) },
+      { buyerPhone: phone, buyerEmail: customerEmail, orderNumber: order.order_number ?? null, lpSlug: slug, grossSubtotal: subtotal, discount: Number(discount || 0) + Number(pointsDiscount || 0) },
     )
   }
 

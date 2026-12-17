@@ -141,7 +141,7 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
   }
   async function removeAffiliate(id: string) {
     const name = profiles.find(p => p.id === id)?.full_name ?? 'this user'
-    if (!window.confirm(`Remove ${name} from the affiliate program? Pending commission will be voided by the cron.`)) return
+    if (!window.confirm(`Remove ${name} from the affiliate program? Their links stop earning and they cannot rejoin until you reactivate them here. Pending commission is held, not voided.`)) return
     setLoading(id)
     const res = await fetch(`/api/admin/affiliates/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_affiliate: false }) })
     const j = await res.json().catch(() => ({}))

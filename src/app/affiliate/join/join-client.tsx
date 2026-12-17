@@ -8,6 +8,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ArrowRight, Loader2, LogIn, ShoppingBag, LayoutDashboard } from 'lucide-react'
+import { AFFILIATE_TERMS_VERSION } from '@/lib/affiliate-terms'
 
 export type JoinProduct = { slug: string; name: string; price: number; priceFrom: boolean; imageUrl: string | null; pct: number; inStock: boolean }
 export type JoinTerms = { holdDays: number; windowDays: number; minWithdraw: number; clawbackDays: number }
@@ -17,25 +18,40 @@ const pctOf = (p: number) => { const v = p * 100; return `${Number.isInteger(v) 
 const BTN = 'w-full inline-flex items-center justify-center gap-1.5 bg-gray-900 text-white text-sm font-semibold py-3 rounded-xl hover:bg-gray-800 disabled:opacity-50'
 const BTN_2 = 'w-full inline-flex items-center justify-center gap-1.5 border border-gray-200 bg-white text-gray-700 text-sm font-semibold py-2.5 rounded-xl hover:bg-gray-50'
 const HERE = encodeURIComponent('/affiliate/join')
+const TERMS_LINK = 'font-semibold text-gray-900 underline underline-offset-2'
+const BLOCKED_MSG = 'This account is not eligible for the affiliate program. If you think this is a mistake, contact support.'
 
-export function JoinClient({ loggedIn, userName, products, baseRate, terms }: {
+export function JoinClient({ loggedIn, userName, blocked, products, baseRate, terms }: {
   loggedIn: boolean
   userName: string | null
+  blocked: boolean                                   // profiles.affiliate_blocked_at diset → notis, tiada butang join
   products: JoinProduct[]
   baseRate: { pct: number; count: number } | null   // kadar asas semua produk lain (cth 1% × 110 produk)
   terms: JoinTerms
 }) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
+  const [agreed, setAgreed] = useState(false)        // kotak semak Terms — wajib sebelum join
+  const [notice, setNotice] = useState<string | null>(null)   // ralat 403 blocked dipapar inline, bukan toast sahaja
   const maxPct = products.reduce((m, p) => Math.max(m, p.pct), baseRate?.pct ?? 0)
 
   async function join() {
+    if (!agreed) return
     setLoading(true)
-    const res = await fetch('/api/affiliate/signup', { method: 'POST' })
+    setNotice(null)
+    const res = await fetch('/api/affiliate/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accept_terms: true, terms_version: AFFILIATE_TERMS_VERSION }),
+    })
     const data = await res.json().catch(() => ({}))
     setLoading(false)
     if (!res.ok) {
       if (data.error === 'login_required') { router.push(`/login?redirect=${HERE}`); return }
+      if (res.status === 403 && data.code === 'blocked') {
+        setNotice(typeof data.error === 'string' && data.error ? data.error : BLOCKED_MSG)
+        return
+      }
       toast.error(data.error ?? 'Could not join. Please try again.')
       return
     }
@@ -66,17 +82,38 @@ export function JoinClient({ loggedIn, userName, products, baseRate, terms }: {
       <div className="max-w-xl mx-auto px-4 mt-4 space-y-4">
 
         {/* Call to action */}
-        {loggedIn ? (
+        {blocked ? (
+          <Card>
+            <p className="text-base font-semibold text-gray-900">Not eligible</p>
+            <p className="text-sm text-gray-600 mt-1">
+              This account is not eligible for the affiliate program. If you think this is a mistake, <Link href="/info" className={TERMS_LINK}>contact support</Link>.
+            </p>
+          </Card>
+        ) : loggedIn ? (
           <Card>
             <p className="text-base font-semibold text-gray-900">{userName ? `${userName}, you're one click away` : 'You are one click away'}</p>
             <p className="text-sm text-gray-600 mt-1">
               Join with your existing account. Your dashboard opens right away with your links, clicks, orders and commission.
             </p>
-            <button onClick={join} disabled={loading} className={`${BTN} mt-4`}>
+            <label className="mt-4 flex items-start gap-2.5 text-sm text-gray-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={agreed}
+                onChange={e => setAgreed(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 accent-gray-900"
+              />
+              <span>I have read and agree to the <Link href="/affiliate/terms" target="_blank" rel="noopener" className={TERMS_LINK}>Affiliate Program Terms</Link></span>
+            </label>
+            <button onClick={join} disabled={loading || !agreed} className={`${BTN} mt-3`}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
               {loading ? 'Joining' : 'Join the program'}
             </button>
-            <p className="text-[11px] text-gray-500 mt-2">By joining you agree that your own purchases, and cancelled or refunded orders, do not earn commission.</p>
+            {notice && (
+              <p role="alert" className="mt-3 text-sm text-gray-700 border border-gray-200 bg-gray-50 rounded-xl px-3 py-2">{notice}</p>
+            )}
+            <p className="text-[11px] text-gray-500 mt-2">
+              By joining you agree that your own purchases, and cancelled or refunded orders, do not earn commission. <Link href="/affiliate/terms" className="underline underline-offset-2 text-gray-700">Terms</Link>
+            </p>
           </Card>
         ) : (
           <Card>
@@ -88,6 +125,9 @@ export function JoinClient({ loggedIn, userName, products, baseRate, terms }: {
               <Link href={`/daftar?redirect=${HERE}`} className={BTN}>Create account and join <ArrowRight className="h-4 w-4" /></Link>
               <Link href={`/login?redirect=${HERE}`} className={BTN_2}><LogIn className="h-4 w-4" /> Already have an account? Log in</Link>
             </div>
+            <p className="text-[11px] text-gray-500 mt-2">
+              Read the <Link href="/affiliate/terms" className="underline underline-offset-2 text-gray-700">Affiliate Program Terms</Link> before you join.
+            </p>
           </Card>
         )}
 

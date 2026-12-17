@@ -6,6 +6,7 @@
 // Migration 139 (product links) + 165 (clicks, 7-day hold, RPCs) + 188 (click source).
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { toast } from 'sonner'
 import {
   Wallet, Copy, Check, Share2, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, MousePointerClick, ShoppingBag,
@@ -638,6 +639,9 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
             </div>
             <p className="text-[11px] text-gray-500">
               Reward points for inviting friends to sign up are handled separately on the Invite Friends page.
+            </p>
+            <p className="text-[11px] text-gray-500">
+              Full rules: <Link href="/affiliate/terms" className="font-semibold text-gray-900 underline underline-offset-2">Affiliate Program Terms</Link>
             </p>
           </div>
         )}

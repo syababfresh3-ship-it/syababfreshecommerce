@@ -9,6 +9,7 @@
 // Jenis: cod (COD menunggu kelulusan) · payment (bayaran CHIP gagal/luput)
 //        · cron (cron senyap) · stock (stok rendah) · stock_in (buah baru masuk, sheet Hermes) · wholesale (harga/stok borong, 29 Nov)
 //        · stock_daily (ringkasan stok buah pagi, 3 Dis — lib/fruit-stock/report) · gateway (nombor gateway putus/log keluar, 3 Dis)
+//        · affiliate (withdrawal affiliate menunggu >2 hari — cron 15 min, ulang 24 jam; & permohonan baharu dari laluan API, 17 Dis)
 //        · wa_official (Meta Official gagal tracking/POD dari manage, 3 Dis). Tetapan di app_settings
 //        (UI: /admin/settings/whatsapp → "Amaran operasi"):
 //   ops_alert_enabled     on|off (lalai off)
@@ -28,6 +29,7 @@ import { getAppSettings } from '@/lib/app-settings'
 import { SHOP_ORIGIN } from '@/lib/kurma-host'
 
 export type OpsAlertKind = 'cod' | 'payment' | 'cron' | 'stock' | 'stock_in' | 'wholesale' | 'stock_daily' | 'gateway' | 'wa_official'
+  | 'affiliate'
 
 export const OPS_ALERT_KINDS: { key: OpsAlertKind; label: string; desc: string }[] = [
   { key: 'cod', label: 'COD menunggu kelulusan', desc: 'Order COD (LP / pesanan pertama ahli) yang perlu diluluskan admin' },
@@ -39,6 +41,7 @@ export const OPS_ALERT_KINDS: { key: OpsAlertKind; label: string; desc: string }
   { key: 'stock_daily', label: 'Stok buah pagi (ringkasan harian)', desc: 'Setiap pagi 07:00: baki & cover setiap jenis buah, buah yang akan habis, keluar semalam ikut saluran, buah belum dikira — dari Admin › Stok Buah (migration 177)' },
   { key: 'gateway', label: 'Nombor WhatsApp gateway putus / log keluar', desc: 'Hijau / Kuning (wa.syababfresh.my) putus >5 min, dilog keluar oleh WhatsApp, atau pulih — dihantar melalui nombor gateway yang masih hidup (selain emel & push)' },
   { key: 'wa_official', label: 'WhatsApp Official gagal (tracking / POD)', desc: 'Mesej tracking/POD dari app manage ditolak Meta (cth 131042 isu bayaran) — disemak setiap 15 minit, ulang 6 jam' },
+  { key: 'affiliate', label: 'Affiliate', desc: 'Withdrawal request waiting more than 2 days, and new withdrawal requests' },
 ]
 const KIND_SET = new Set<string>(OPS_ALERT_KINDS.map(k => k.key))
 
@@ -190,4 +193,32 @@ export function opsWaOfficialText(o: { failed2h: number; failed24h: number; byCo
   const hint = o.byCode.some(c => c.code === '131042') ? 'Kod 131042 = isu bayaran akaun WhatsApp Business (Meta). Semak kaedah bayaran / had kredit di Meta Business Suite, kemudian tekan "Hantar semula gagal Meta" di manage › WA Outbox.' : 'Semak sebab di manage › WA Outbox (lajur Sampai?).'
   return [`*WhatsApp Official GAGAL — tracking/POD tak sampai ke pelanggan*`, `Gagal 2 jam terakhir: ${o.failed2h} · 24 jam: ${o.failed24h}${o.pending ? ` · menunggu: ${o.pending}` : ''}`, ...lines,
     o.autoOfficial ? '' : 'Auto WA Official: OFF (manage › WA Outbox)', hint, 'https://manage.syababfresh.my/wa-outbox', klStamp()].filter(Boolean).join('\n')
+}
+
+// ── Affiliate (17 Dis 2026) — guna queueOpsAlert('affiliate', text, opts) dari cron / laluan withdrawal ──
+
+const enDay = (d: Date | string | number) => new Date(d).toLocaleDateString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: 'short' })
+
+/** Cron 15 min: permohonan withdrawal affiliate (pending/approved) menunggu > 2 hari — satu mesej ringkas, ulang 24 jam. */
+export function opsAffiliateWithdrawalsText(o: { count: number; oldestAt: string | Date; total: number }): string {
+  const n = Math.max(0, Math.floor(o.count))
+  return [
+    `*Affiliate: ${n} withdrawal request${n === 1 ? '' : 's'} waiting > 2 days*`,
+    `Oldest ${enDay(o.oldestAt)} · total ${rm(o.total)}`,
+    `Admin › Affiliates › Withdrawals: ${adminUrl('/admin/affiliates')}`,
+    klStamp(),
+  ].join('\n')
+}
+
+/** Laluan API withdrawal: permohonan baharu — panggil queueOpsAlert('affiliate', opsAffiliateNewWithdrawalText(...), { dedupeKey: withdrawalId }). */
+export function opsAffiliateNewWithdrawalText(o: { amount: number; name?: string | null; phone?: string | null; bankName?: string | null; bankAccount?: string | null }): string {
+  const who = [o.name?.trim(), o.phone?.trim()].filter(Boolean).join(' · ')
+  const bank = [o.bankName?.trim(), o.bankAccount?.trim()].filter(Boolean).join(' ')
+  return [
+    '*Affiliate: new withdrawal request*',
+    who ? `Affiliate: ${who}` : '',
+    `Amount: ${rm(o.amount)}${bank ? ` · Bank: ${bank}` : ''}`,
+    `Admin › Affiliates › Withdrawals: ${adminUrl('/admin/affiliates')}`,
+    klStamp(),
+  ].filter(Boolean).join('\n')
 }
