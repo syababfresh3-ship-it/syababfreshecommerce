@@ -9,13 +9,16 @@
 //   • stats & per-affiliate numbers come from RPC affiliate_admin_summary() (migration 191, all rows); when the
 //     RPC is unavailable (`summary === null`) the page falls back to the JS computation over the loaded sample
 //   • Remove sets profiles.affiliate_blocked_at (migration 190) → "Removed" view here can reactivate
-// Migration 139 + 165 + 187 + 188 + 190 + 191.
+//   • each affiliate may hold ONE personal coupon code (promo_codes.affiliate_id, migration 192) → "Coupon" column;
+//     scheduled payouts create withdrawals with admin_note 'Auto payout' → "Auto" chip; settings for both live here
+//   • "Monthly statement CSV" opens /api/admin/affiliates/statement?month=YYYY-MM (all affiliates, for accounts / CP58)
+// Migration 139 + 165 + 187 + 188 + 190 + 191 + 192.
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
   Users, Clock, CircleDollarSign, Settings2, ChevronDown, ChevronUp, Link2, Copy, Check, Search,
-  Download, MousePointerClick, ShieldCheck, Hourglass,
+  Download, MousePointerClick, ShieldCheck, Hourglass, FileText,
 } from 'lucide-react'
 
 export type AdminAffProfile = {
@@ -39,6 +42,8 @@ export type AdminAffSummaryRow = {
   clicks30: number; wdPaid: number; wdOpen: number; lastOrderAt: string | null
 }
 export type AdminAffTotals = { pending: number; credited: number; wdPaid: number; wdOpen: number }
+// Personal coupon code (promo_codes where affiliate_id = profile id, migration 192). At most one per affiliate.
+export type AdminAffCoupon = { code: string; active: boolean; uses: number }
 export type AdminAffAttr = {
   id: string; affiliateId: string; affiliateName: string | null; affiliateEmail: string | null
   source: 'order' | 'lp_guest'; orderId: string; orderNumber: string | null; lpSlug: string | null
@@ -52,15 +57,25 @@ export type AdminAffData = {
   attributions: AdminAffAttr[]               // latest 1000
   clicks30ByAff: Record<string, number>      // JS fallback only (empty when `summary` is present)
   removed: AdminAffRemoved[]                 // is_affiliate=false AND affiliate_blocked_at not null
+  coupons: Record<string, AdminAffCoupon>    // affiliate_id → personal coupon; empty when the column does not exist yet
   summary: Record<string, AdminAffSummaryRow> | null   // null = RPC unavailable → fallback to sample computation
   totals: AdminAffTotals | null              // sums over `summary`; null with it
   attributionsCapped: boolean                // attributions.length hit the 1000 cap
   withdrawalsCapped: boolean                 // withdrawals.length hit the 300 cap
-  settings: { holdDays: number; windowDays: number; minWithdraw: number; notifyWa: boolean; clawbackDays: number }
+  settings: {
+    holdDays: number; windowDays: number; minWithdraw: number; notifyWa: boolean; clawbackDays: number
+    // migration 192 — coupon codes (absent key = enabled) and scheduled payouts (absent key = off)
+    couponEnabled: boolean; couponPct: number; couponMinOrder: number
+    autoPayout: boolean; payoutDay: string   // '0' Sunday … '6' Saturday
+  }
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']   // index = affiliate_payout_day
 const rm = (n: number) => `RM${(Number(n) || 0).toFixed(2)}`
+// Current month in Malaysia time (UTC+8) as YYYY-MM — default for the monthly statement picker.
+const currentMonthMY = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7)
+const isAutoPayout = (note: string | null) => (note ?? '').startsWith('Auto payout')
 function dt(iso: string | null | undefined, withTime = false): string {
   if (!iso) return '—'
   const t = new Date(iso).getTime(); if (!Number.isFinite(t)) return '—'
@@ -93,7 +108,7 @@ function downloadCsv(rows: (string | number)[][], filename: string) {
 }
 
 export function AffiliatesClient({ data }: { data: AdminAffData }) {
-  const { profiles, withdrawals, attributions, clicks30ByAff, removed, summary, totals, attributionsCapped, withdrawalsCapped, settings } = data
+  const { profiles, withdrawals, attributions, clicks30ByAff, removed, coupons, summary, totals, attributionsCapped, withdrawalsCapped, settings } = data
   // router.refresh() selepas tindakan: data pelayan disegarkan, state tab kekal (dulu location.reload() → balik ke tab Affiliates).
   const router = useRouter()
   const [tab, setTab] = useState<Tab>('affiliates')
@@ -107,10 +122,13 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
   const [affView, setAffView] = useState<AffView>('active')
   const [commissionSearch, setCommissionSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'credited' | 'reversed'>('all')
+  const [stmtMonth, setStmtMonth] = useState(currentMonthMY)
   const [cfg, setCfg] = useState({
     holdDays: String(settings.holdDays), windowDays: String(settings.windowDays),
     minWithdraw: String(settings.minWithdraw), notifyWa: settings.notifyWa,
     clawbackDays: String(settings.clawbackDays),
+    couponEnabled: settings.couponEnabled, couponPct: String(settings.couponPct), couponMinOrder: String(settings.couponMinOrder),
+    autoPayout: settings.autoPayout, payoutDay: settings.payoutDay,
   })
   const [savingCfg, setSavingCfg] = useState(false)
 
@@ -180,6 +198,11 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
       ]),
     ], `affiliate-withdrawals-${new Date().toISOString().slice(0, 10)}.csv`)
   }
+  // Server-built statement for ALL affiliates in the month (credited, reversed, paid out, balance) — opens in a new tab.
+  function openStatement() {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(stmtMonth)) { toast.error('Pick a month'); return }
+    window.open(`/api/admin/affiliates/statement?month=${stmtMonth}`, '_blank', 'noopener')
+  }
 
   async function generateInvite() {
     setGeneratingInvite(true)
@@ -227,11 +250,19 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
     if (!Number.isFinite(win) || win < 1 || win > 365) { toast.error('Click window must be 1–365 days'); return }
     if (!Number.isFinite(min) || min < 1 || min > 10000) { toast.error('Minimum withdrawal must be 1–10000'); return }
     if (!Number.isFinite(cb) || cb < 0 || cb > 365) { toast.error('Clawback window must be 0–365 days'); return }
+    const pct = parseInt(cfg.couponPct, 10), minOrder = parseFloat(cfg.couponMinOrder)
+    if (!Number.isFinite(pct) || pct < 1 || pct > 50) { toast.error('Coupon discount must be 1–50%'); return }
+    if (!Number.isFinite(minOrder) || minOrder < 0 || minOrder > 1000) { toast.error('Coupon minimum order must be 0–1000'); return }
+    if (!/^[0-6]$/.test(cfg.payoutDay)) { toast.error('Pick a payout day'); return }
     setSavingCfg(true)
     const pairs: [string, string][] = [
       ['affiliate_hold_days', String(hold)], ['affiliate_window_days', String(win)],
       ['affiliate_min_withdraw', String(min)], ['affiliate_notify_wa', cfg.notifyWa ? 'on' : 'off'],
       ['affiliate_clawback_days', String(cb)],
+      // migration 192
+      ['affiliate_coupon_enabled', cfg.couponEnabled ? 'on' : 'off'],
+      ['affiliate_coupon_pct', String(pct)], ['affiliate_coupon_min_order', String(minOrder)],
+      ['affiliate_auto_payout', cfg.autoPayout ? 'on' : 'off'], ['affiliate_payout_day', cfg.payoutDay],
     ]
     let ok = true
     for (const [key, value] of pairs) {
@@ -363,11 +394,12 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
               <p className="px-5 py-8 text-sm text-gray-500 text-center">{affiliateSearch ? 'No matches' : 'No affiliates yet'}</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm min-w-[760px]">
+                <table className="w-full text-sm min-w-[880px]">
                   <thead>
                     <tr className="border-b border-gray-100 text-[11px] text-gray-500">
                       <th className="px-5 py-2.5 text-left font-medium">Name</th>
                       <th className="px-3 py-2.5 text-left font-medium">Code</th>
+                      <th className="px-3 py-2.5 text-left font-medium">Coupon</th>
                       <th className="px-3 py-2.5 text-left font-medium">Joined</th>
                       <th className="px-3 py-2.5 text-right font-medium">Clicks 30d</th>
                       <th className="px-3 py-2.5 text-right font-medium">Orders</th>
@@ -380,6 +412,7 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
                   <tbody className="divide-y divide-gray-100">
                     {filteredAffiliates.map(a => {
                       const s = perAff[a.id]
+                      const coupon = coupons[a.id]
                       return (
                         <tr key={a.id} className="hover:bg-gray-50/60">
                           <td className="px-5 py-3">
@@ -387,6 +420,13 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
                             <div className="text-xs text-gray-500">{a.email}{a.phone ? ` · ${a.phone}` : ''}</div>
                           </td>
                           <td className="px-3 py-3"><span className="font-mono text-xs text-gray-900 bg-gray-100 border border-gray-200 rounded-md px-1.5 py-0.5">{a.referral_code ?? '—'}</span></td>
+                          <td className="px-3 py-3 whitespace-nowrap">
+                            {coupon ? (
+                              <span className={`font-mono text-xs border rounded-md px-1.5 py-0.5 ${coupon.active ? 'text-gray-900 bg-gray-50 border-gray-200' : 'text-gray-400 bg-white border-gray-200'}`}>
+                                {coupon.code}{!coupon.active && ' · paused'}{coupon.uses > 0 && ` · ${coupon.uses} ${coupon.uses === 1 ? 'use' : 'uses'}`}
+                              </span>
+                            ) : <span className="text-gray-400">—</span>}
+                          </td>
                           <td className="px-3 py-3 text-gray-500 whitespace-nowrap">{dt(a.created_at)}</td>
                           <td className="px-3 py-3 text-right tabular-nums text-gray-700">{s?.clicks30 ?? 0}</td>
                           <td className="px-3 py-3 text-right tabular-nums text-gray-700">{s?.orders ?? 0}</td>
@@ -431,6 +471,15 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
                 <Download className="h-3.5 w-3.5" /> CSV
               </button>
             </div>
+          </div>
+          <div className="px-5 py-2.5 border-b border-gray-100 bg-gray-50/60 flex items-center gap-3 flex-wrap">
+            <span className="text-xs font-semibold text-gray-700">Monthly statement CSV</span>
+            <input type="month" value={stmtMonth} onChange={e => setStmtMonth(e.target.value)} aria-label="Statement month"
+              className="px-2.5 py-1 text-xs border border-gray-200 rounded-lg bg-white tabular-nums focus:outline-none focus:ring-2 focus:ring-gray-300" />
+            <button onClick={openStatement} className="inline-flex items-center gap-1 text-xs font-semibold text-gray-600 border border-gray-200 bg-white px-2.5 py-1.5 rounded-lg hover:bg-gray-50">
+              <FileText className="h-3.5 w-3.5" /> Open statement
+            </button>
+            <span className="text-[11px] text-gray-500">All affiliates: credited, reversed, paid out, balance (for accounts / CP58)</span>
           </div>
           {filteredCommissions.length === 0 ? (
             <p className="px-5 py-10 text-sm text-gray-500 text-center">{attributions.length === 0 ? 'No commission yet. Set a rate on products (Products → Komisen Affiliate) and share links.' : 'No matches'}</p>
@@ -509,6 +558,9 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-gray-900">{w.affiliate?.full_name ?? '—'}</span>
                           <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-md border ${w.status === 'paid' ? 'border-gray-900 text-gray-900' : w.status === 'rejected' ? 'border-gray-200 text-gray-400' : 'border-gray-300 text-gray-700'}`}>{WD_STATUS[w.status] ?? w.status}</span>
+                          {isAutoPayout(w.admin_note) && (
+                            <span title="Created automatically on payout day" className="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-gray-100 text-gray-600">Auto</span>
+                          )}
                         </div>
                         <div className="text-xs text-gray-500 mt-0.5">{w.affiliate?.email}{w.affiliate?.phone ? ` · ${w.affiliate.phone}` : ''}</div>
                       </div>
@@ -584,6 +636,44 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
               <span className="block text-xs text-gray-500">When commission is credited and when a withdrawal is paid or rejected. Off by default (WhatsApp policy: send the minimum).</span>
             </span>
           </label>
+
+          {/* Coupon codes (migration 192) */}
+          <div className="border-t border-gray-100 pt-4 space-y-3">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input type="checkbox" checked={cfg.couponEnabled} onChange={e => setCfg(c => ({ ...c, couponEnabled: e.target.checked }))} className="mt-0.5 h-4 w-4 accent-gray-900" />
+              <span>
+                <span className="block text-sm font-medium text-gray-900">Affiliate coupon codes</span>
+                <span className="block text-xs text-gray-500">Each affiliate can create one personal code; customers who use it get the discount and the order is credited to that affiliate.</span>
+              </span>
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Cfg label="Coupon discount (%)" hint="Applies to codes created from now on">
+                <input type="number" min={1} max={50} step="1" value={cfg.couponPct} onChange={e => setCfg(c => ({ ...c, couponPct: e.target.value }))} className={inputCls} />
+              </Cfg>
+              <Cfg label="Coupon minimum order (RM)" hint="Applies to codes created from now on">
+                <input type="number" min={0} max={1000} step="1" value={cfg.couponMinOrder} onChange={e => setCfg(c => ({ ...c, couponMinOrder: e.target.value }))} className={inputCls} />
+              </Cfg>
+            </div>
+          </div>
+
+          {/* Scheduled payouts (migration 192) */}
+          <div className="border-t border-gray-100 pt-4 space-y-3">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input type="checkbox" checked={cfg.autoPayout} onChange={e => setCfg(c => ({ ...c, autoPayout: e.target.checked }))} className="mt-0.5 h-4 w-4 accent-gray-900" />
+              <span>
+                <span className="block text-sm font-medium text-gray-900">Automatic payouts</span>
+                <span className="block text-xs text-gray-500">On that day (Malaysia time) a withdrawal request is created automatically for every affiliate whose balance reached the minimum and who saved bank details. You still transfer and mark each as paid.</span>
+              </span>
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Cfg label="Payout day" hint="Weekly, Malaysia time">
+                <select value={cfg.payoutDay} onChange={e => setCfg(c => ({ ...c, payoutDay: e.target.value }))} className={inputCls}>
+                  {WEEKDAYS.map((d, i) => <option key={d} value={String(i)}>{d}</option>)}
+                </select>
+              </Cfg>
+            </div>
+          </div>
+
           <div className="flex items-center gap-3">
             <button onClick={saveSettings} disabled={savingCfg} className="px-3.5 py-2 bg-gray-900 text-white text-sm font-semibold rounded-xl hover:bg-gray-800 disabled:opacity-50">
               {savingCfg ? 'Saving…' : 'Save'}

@@ -514,7 +514,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       userId,
       // Asas komisen: diskaun BARANG sahaja (promo hantar-percuma → 0) + flash + mata, dihadkan pada subtotal
       // (mata boleh offset kos penghantaran juga, jadi jumlahnya boleh melebihi nilai barang). Jumlah order tidak berubah.
-      { buyerPhone: phone, buyerEmail: customerEmail, orderNumber: order.order_number ?? null, lpSlug: slug, grossSubtotal: subtotal, discount: Math.min(Number(promoGoodsDiscount || 0) + Number(flashDiscount || 0) + Number(pointsDiscount || 0), subtotal) },
+      { buyerPhone: phone, buyerEmail: customerEmail, promoCodeId, orderNumber: order.order_number ?? null, lpSlug: slug, grossSubtotal: subtotal, discount: Math.min(Number(promoGoodsDiscount || 0) + Number(flashDiscount || 0) + Number(pointsDiscount || 0), subtotal) },
     )
   }
 

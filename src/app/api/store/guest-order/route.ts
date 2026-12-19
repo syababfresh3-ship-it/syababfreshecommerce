@@ -295,6 +295,7 @@ export async function POST(request: Request) {
   // = diskaun kos penghantaran → 0), dihadkan pada subtotal. Jumlah order tidak berubah.
   await stampAffiliateAttributions(order.id, 'lp_guest', affLines, userId, {
     buyerPhone: phone, buyerEmail: customerEmail, orderNumber: order.order_number ?? null, grossSubtotal: subtotal, discount: Math.min(affGoodsDiscount, subtotal),
+    promoCodeId,   // kupon affiliate (migration 192)
   })
 
   // Sprint 3F: order masuk → tandakan sesi checkout terbengkalai (email/telefon ini,

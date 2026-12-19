@@ -8,7 +8,7 @@ import { lpPublicUrl } from '@/lib/lp-host'
 import { SHOP_ORIGIN } from '@/lib/kurma-host'
 import { affSourceLabel, inferClickSource } from '@/lib/affiliate-attribution'
 import { isSoldOut } from '@/lib/search'
-import { AffiliateDashboard, type AffDashboardData, type AffAttrRow, type AffWithdrawal } from './affiliate-dashboard'
+import { AffiliateDashboard, type AffDashboardData, type AffAttrRow, type AffWithdrawal, type AffCoupon, type AffPayoutDetails } from './affiliate-dashboard'
 
 // Dashboard affiliate — model produk-link (migration 139) + klik/tahan/RPC (migration 165).
 // Semua kiraan di sini (service role, RLS dipintas dengan sengaja — data ditapis ikut user.id).
@@ -30,6 +30,20 @@ function intSetting(s: Record<string, string>, key: string, dflt: number, min: n
   const n = parseInt(s[key] ?? '', 10)
   return Number.isFinite(n) && n >= min && n <= max ? n : dflt
 }
+// Perpuluhan dibenarkan (cth. kupon 7.5%) — berbeza dengan intSetting.
+function numSetting(s: Record<string, string>, key: string, dflt: number, min: number, max: number): number {
+  const n = Number(s[key])
+  return Number.isFinite(n) && n >= min && n <= max ? n : dflt
+}
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+// n bulan terakhir sebagai 'YYYY-MM' ikut waktu Malaysia, terkini dahulu — pautan muat turun penyata CSV.
+function klMonths(nowMs: number, n: number): string[] {
+  const kl = new Date(nowMs + 8 * 3600_000)
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(Date.UTC(kl.getUTCFullYear(), kl.getUTCMonth() - i, 1))
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+  })
+}
 
 type Loaded = { ok: true; data: AffDashboardData } | { ok: false; reason: 'login' | 'not_affiliate' }
 
@@ -48,7 +62,7 @@ async function getAffiliateData(): Promise<Loaded> {
   const clicksQ = (cols: string, limit: number) =>
     db.from('affiliate_clicks').select(cols).eq('affiliate_id', user.id).gte('created_at', since90).order('created_at', { ascending: false }).limit(limit)
 
-  const [profileRes, settings, attrRes, wdRes, prodRes, lpRes, clickRes, lpClickRes, sumRes, prodAggRes, srcRes] = await Promise.all([
+  const [profileRes, settings, attrRes, wdRes, prodRes, lpRes, clickRes, lpClickRes, sumRes, prodAggRes, srcRes, couponRes, payoutRes] = await Promise.all([
     db.from('profiles').select('full_name, is_affiliate, affiliate_balance, referral_code').eq('id', user.id).single(),
     getAppSettings(),
     db.from('affiliate_attributions').select('*, product:products(name, slug)').eq('affiliate_id', user.id).order('created_at', { ascending: false }).limit(300),
@@ -63,6 +77,10 @@ async function getAffiliateData(): Promise<Loaded> {
     db.rpc('affiliate_my_summary', { p_affiliate: user.id }),
     db.rpc('affiliate_my_products', { p_affiliate: user.id }),
     db.rpc('affiliate_my_sources', { p_affiliate: user.id, p_days: 30 }),
+    // Migration 192 — dua query BERASINGAN & tahan ralat (lajur belum ada → error → null, page tetap buka).
+    // Sengaja tidak digabung ke query profil utama di atas: kalau lajur affiliate_bank_* belum wujud, query itu gagal → "not_affiliate".
+    db.from('promo_codes').select('code, value, min_order, active, uses_count').eq('affiliate_id', user.id).maybeSingle(),
+    db.from('profiles').select('affiliate_bank_name, affiliate_bank_account, affiliate_account_name, affiliate_bank_updated_at').eq('id', user.id).maybeSingle(),
   ])
 
   type SummaryRow = { pending: unknown; credited: unknown; this_month: unknown; last_month: unknown; orders_30: unknown; clicks_30: unknown; clicks_90: unknown; wd_paid: unknown }
@@ -80,6 +98,19 @@ async function getAffiliateData(): Promise<Loaded> {
 
   const profile = profileRes.data
   if (!profile?.is_affiliate) return { ok: false, reason: 'not_affiliate' }
+
+  // Kupon peribadi (promo_codes.affiliate_id, migration 192) — satu per affiliate; value = peratus.
+  type CouponRow = { code: unknown; value: unknown; min_order: unknown; active: boolean | null; uses_count: unknown }
+  const couponRow = couponRes.error ? null : (couponRes.data as CouponRow | null)
+  const coupon: AffCoupon | null = couponRow
+    ? { code: String(couponRow.code ?? ''), valuePct: num(couponRow.value), minOrder: num(couponRow.min_order), active: couponRow.active !== false, usesCount: num(couponRow.uses_count) }
+    : null
+  // Butiran bank tetap (profiles.affiliate_bank_*, migration 192) — lengkap tiga medan baru dikira "tersimpan".
+  type PayoutRow = { affiliate_bank_name: string | null; affiliate_bank_account: string | null; affiliate_account_name: string | null; affiliate_bank_updated_at: string | null }
+  const payoutRow = payoutRes.error ? null : (payoutRes.data as PayoutRow | null)
+  const payout: AffPayoutDetails | null = payoutRow?.affiliate_bank_name && payoutRow.affiliate_bank_account && payoutRow.affiliate_account_name
+    ? { bank_name: payoutRow.affiliate_bank_name, bank_account: payoutRow.affiliate_bank_account, account_name: payoutRow.affiliate_account_name, updated_at: payoutRow.affiliate_bank_updated_at ?? null }
+    : null
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const raw = (attrRes.data ?? []) as any[]
@@ -207,6 +238,14 @@ async function getAffiliateData(): Promise<Loaded> {
       recentClicks,
       shopOrigin: SHOP_ORIGIN,
       nowMs: now,
+      // Migration 192: kupon affiliate, butiran bank tetap, payout berjadual, penyata bulanan.
+      coupon,
+      couponEnabled: settings['affiliate_coupon_enabled'] !== 'off',
+      couponPct: numSetting(settings, 'affiliate_coupon_pct', 5, 0.01, 100),
+      couponMinOrder: numSetting(settings, 'affiliate_coupon_min_order', 0, 0, 1_000_000),
+      payout,
+      autoPayout: { enabled: settings['affiliate_auto_payout'] === 'on', dayLabel: DAY_NAMES[intSetting(settings, 'affiliate_payout_day', 1, 0, 6)] },
+      statementMonths: klMonths(now, 6),
     },
   }
 }

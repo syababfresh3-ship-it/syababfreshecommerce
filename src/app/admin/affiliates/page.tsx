@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getAppSettings } from '@/lib/app-settings'
 import {
   AffiliatesClient, type AdminAffData, type AdminAffAttr, type AdminAffWithdrawal, type AdminAffRemoved,
-  type AdminAffSummaryRow, type AdminAffTotals,
+  type AdminAffSummaryRow, type AdminAffTotals, type AdminAffCoupon,
 } from './affiliates-client'
 
 // Admin → Affiliate. Model produk-link (migration 139) + klik/tahan/RPC (migration 165).
@@ -12,6 +12,9 @@ import {
 // affiliate_admin_summary() (migration 191) — agregat SEMUA baris di DB, bukan sampel. RPC gagal (migration
 // belum jalan) → kiraan JS lama dari sampel 1000 attribution / 300 pengeluaran, seperti sebelum ini.
 // Senarai tab Commissions/Withdrawals kekal 1000/300 terkini; client tunjuk kapsyen "Showing latest N" bila penuh.
+// 19 Dis 2026 (migration 192): kupon peribadi affiliate (promo_codes.affiliate_id) → lajur "Coupon"; tetapan kupon &
+// payout berjadual (affiliate_coupon_* / affiliate_auto_payout / affiliate_payout_day). Pertanyaan promo_codes
+// berasingan & toleran — lajur belum ada → peta kosong, page tetap buka.
 
 const DAY = 86_400_000
 const ATTR_LIMIT = 1000
@@ -33,6 +36,7 @@ type RemovedRow = {
   id: string; full_name: string | null; email: string | null; phone: string | null
   referral_code: string | null; affiliate_balance: number | string | null; affiliate_blocked_at: string
 }
+type CouponRow = { code: string; active: boolean | null; uses_count: number | string | null; affiliate_id: string | null }
 
 const WD_COLS = 'id, affiliate_id, amount, bank_name, bank_account, account_name, status, admin_note, requested_at, processed_at'
 const WD_EMBED = 'affiliate:profiles!affiliate_withdrawals_affiliate_id_fkey(full_name, email, phone)'
@@ -42,7 +46,7 @@ async function getData(): Promise<AdminAffData> {
 
   // Affiliate sahaja (17 Dis 2026: pelanggan daftar sendiri di /affiliate/join — seksyen "jadikan
   // pelanggan affiliate" & tab permohonan dibuang; senarai tidak lagi terkena had 1000 baris profil).
-  const [profilesRes, wdRes, settings, attrRes, summaryRes, removedRes] = await Promise.all([
+  const [profilesRes, wdRes, settings, attrRes, summaryRes, removedRes, couponRes] = await Promise.all([
     sb.from('profiles')
       .select('id, full_name, email, phone, is_affiliate, affiliate_balance, referral_code, created_at')
       .eq('is_affiliate', true)
@@ -65,6 +69,10 @@ async function getData(): Promise<AdminAffData> {
       .eq('is_affiliate', false)
       .not('affiliate_blocked_at', 'is', null)
       .order('affiliate_blocked_at', { ascending: false }),
+    // Kupon peribadi affiliate (migration 192, satu per affiliate); lajur affiliate_id belum ada → ralat → peta kosong.
+    sb.from('promo_codes')
+      .select('code, active, uses_count, affiliate_id')
+      .not('affiliate_id', 'is', null),
   ])
 
   const summaryOk = !summaryRes.error && Array.isArray(summaryRes.data)
@@ -120,6 +128,14 @@ async function getData(): Promise<AdminAffData> {
     referral_code: p.referral_code ?? null, affiliate_balance: num(p.affiliate_balance), affiliate_blocked_at: p.affiliate_blocked_at,
   }))
 
+  // affiliate_id → kupon peribadi (indeks unik separa: paling banyak satu setiap affiliate).
+  const coupons: Record<string, AdminAffCoupon> = {}
+  if (!couponRes.error) {
+    for (const c of (couponRes.data ?? []) as CouponRow[]) {
+      if (c.affiliate_id && c.code) coupons[c.affiliate_id] = { code: c.code, active: c.active !== false, uses: num(c.uses_count) }
+    }
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const attributions: AdminAffAttr[] = ((attrRes.data ?? []) as any[]).map(a => ({
     id: a.id,
@@ -144,6 +160,10 @@ async function getData(): Promise<AdminAffData> {
   }))
 
   const int = (key: string, dflt: number) => { const n = parseInt(settings[key] ?? '', 10); return Number.isFinite(n) ? n : dflt }
+  const dec = (key: string, dflt: number) => { const n = parseFloat(settings[key] ?? ''); return Number.isFinite(n) ? n : dflt }
+  // Hari payout '0' (Ahad) … '6' (Sabtu); nilai luar julat / tiada → Isnin.
+  const payoutDayRaw = settings['affiliate_payout_day'] ?? ''
+  const payoutDay = /^[0-6]$/.test(payoutDayRaw) ? payoutDayRaw : '1'
 
   return {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -152,6 +172,7 @@ async function getData(): Promise<AdminAffData> {
     attributions,
     clicks30ByAff,
     removed,
+    coupons,
     summary,
     totals,
     attributionsCapped: attributions.length >= ATTR_LIMIT,
@@ -162,6 +183,12 @@ async function getData(): Promise<AdminAffData> {
       minWithdraw: num(settings['affiliate_min_withdraw']) || 10,
       clawbackDays: int('affiliate_clawback_days', 30),   // 0 = always deduct (migration 189)
       notifyWa: settings['affiliate_notify_wa'] === 'on',
+      // migration 192 — kupon affiliate (tiada kunci = hidup) & payout berjadual (tiada kunci = mati)
+      couponEnabled: settings['affiliate_coupon_enabled'] !== 'off',
+      couponPct: int('affiliate_coupon_pct', 5),
+      couponMinOrder: dec('affiliate_coupon_min_order', 0),
+      autoPayout: settings['affiliate_auto_payout'] === 'on',
+      payoutDay,
     },
   }
 }

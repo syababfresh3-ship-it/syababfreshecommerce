@@ -368,6 +368,7 @@ export async function POST(request: Request) {
     await stampAffiliateAttributions(order.id, 'order', affLines, user.id, {
       buyerPhone: sepIdx > 0 ? firstAddrLine.substring(sepIdx + 3).trim() : null,
       buyerEmail: user.email ?? null,
+      promoCodeId: appliedPromo?.id ?? null,   // kupon affiliate (migration 192)
       orderNumber: order.order_number ?? null,
       grossSubtotal: subtotal,
       // Diskaun BARANG sahaja: promo hantar-percuma = diskaun kos penghantaran (bukan barang) → 0; + mata,

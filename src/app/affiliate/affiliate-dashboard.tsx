@@ -3,14 +3,15 @@
 // Affiliate dashboard (customer-facing) — ENGLISH by owner's decision 17 Dec 2026 ("lebih mudah faham").
 // Monochrome, lucide icons, no emoji. Answers one question in 5 seconds: "how much do I earn and when".
 // All numbers are computed in page.tsx (service role); this component only renders + the withdrawal form.
-// Migration 139 (product links) + 165 (clicks, 7-day hold, RPCs) + 188 (click source).
+// Migration 139 (product links) + 165 (clicks, 7-day hold, RPCs) + 188 (click source)
+// + 192 (personal coupon code, saved payout details, scheduled payout, monthly CSV statement).
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import {
   Wallet, Copy, Check, Share2, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, MousePointerClick, ShoppingBag,
-  Percent, CalendarDays, Link2, ClipboardList, BookOpen, Landmark, Megaphone, Search, PackageX,
+  Percent, CalendarDays, Link2, ClipboardList, BookOpen, Landmark, Megaphone, Search, PackageX, Ticket, Pencil, FileDown,
 } from 'lucide-react'
 import { AFF_SOURCES } from '@/lib/affiliate-attribution'
 
@@ -45,6 +46,11 @@ export type AffLinkLp = { slug: string; title: string; url: string; clicks: numb
 // Click source (migration 188): ?src= channel / referrer host → label; recent clicks with target & device.
 export type AffClickSource = { key: string; label: string; count: number }
 export type AffRecentClick = { id: string; at: string; target: string; source: string; device: string | null }
+// Migration 192. Coupon = the affiliate's single personal promo code (promo_codes.affiliate_id); valuePct is a percent number.
+// Same shape is produced from the API response ({ code, value_pct, min_order, active, uses_count }) by couponFromApi().
+export type AffCoupon = { code: string; valuePct: number; minOrder: number; active: boolean; usesCount: number }
+// Saved bank details on the profile (profiles.affiliate_bank_*). Field names match /api/affiliate/payout-details.
+export type AffPayoutDetails = { bank_name: string; bank_account: string; account_name: string; updated_at: string | null }
 export type AffDashboardData = {
   name: string | null
   code: string
@@ -69,6 +75,14 @@ export type AffDashboardData = {
   recentClicks: AffRecentClick[]
   shopOrigin: string
   nowMs: number
+  // Migration 192 — all tolerant: null / defaults when the columns do not exist yet.
+  coupon: AffCoupon | null
+  couponEnabled: boolean          // app_settings.affiliate_coupon_enabled ('on' unless 'off')
+  couponPct: number               // discount % a new coupon gives customers (affiliate_coupon_pct, default 5)
+  couponMinOrder: number          // minimum order for the coupon (affiliate_coupon_min_order, default 0)
+  payout: AffPayoutDetails | null
+  autoPayout: { enabled: boolean; dayLabel: string }   // affiliate_auto_payout + affiliate_payout_day → "Monday"
+  statementMonths: string[]       // last 6 months as 'YYYY-MM' (Malaysia time), most recent first
 }
 
 const BANKS = ['Maybank', 'CIMB', 'Public Bank', 'RHB', 'Hong Leong Bank', 'AmBank', 'Bank Islam', 'Bank Rakyat', 'BSN', 'Affin Bank', 'Alliance Bank', 'OCBC', 'Standard Chartered', 'HSBC', 'Agrobank', 'Bank Muamalat']
@@ -109,6 +123,27 @@ async function copyText(s: string) {
   } catch { return false }
 }
 
+// ── Migration 192 helpers ──
+const fmtPct = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
+// 'YYYY-MM' → "Dec 2026" for the statement buttons.
+function monthLabel(ym: string): string {
+  const [y, m] = ym.split('-').map(Number)
+  return MONTHS[(m || 1) - 1] ? `${MONTHS[(m || 1) - 1]} ${y}` : ym
+}
+const maskAccount = (acct: string) => `••••${acct.slice(-4)}`
+// Coupon as returned by /api/affiliate/coupon → the dashboard's AffCoupon shape.
+function couponFromApi(c: unknown): AffCoupon | null {
+  if (!c || typeof c !== 'object') return null
+  const o = c as Record<string, unknown>
+  const code = String(o.code ?? '')
+  if (!code) return null
+  return { code, valuePct: Number(o.value_pct) || 0, minOrder: Number(o.min_order) || 0, active: o.active !== false, usesCount: Number(o.uses_count) || 0 }
+}
+// Bank fields for the withdrawal form, prefilled from saved payout details so the affiliate only types the amount.
+const prefillOf = (p: AffPayoutDetails | null) => ({ bank_name: p?.bank_name ?? '', bank_account: p?.bank_account ?? '', account_name: p?.account_name ?? '' })
+const COUPON_RE = /^[A-Z0-9]{4,12}$/
+type ApiJson = { ok?: boolean; error?: string; code?: string; coupon?: unknown; bank_name?: string; bank_account?: string; account_name?: string; updated_at?: string | null }
+
 type Tab = 'orders' | 'links' | 'withdrawals' | 'guide'
 
 const PERF_SIZES = [10, 20, 50] as const
@@ -128,10 +163,22 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
   const [src, setSrc] = useState(AFF_SOURCES[0].key)   // share channel → ?src= (migration 188)
   const [copied, setCopied] = useState(false)
   const [showWithdraw, setShowWithdraw] = useState(false)
-  const [form, setForm] = useState({ amount: '', bank_name: '', bank_account: '', account_name: '' })
+  // Withdrawal form: bank fields prefilled from saved payout details (migration 192) — the affiliate only types the amount.
+  const [form, setForm] = useState({ amount: '', ...prefillOf(data.payout) })
   const [loading, setLoading] = useState(false)
   const [expandedWd, setExpandedWd] = useState<string | null>(null)
   const [showAllOrders, setShowAllOrders] = useState(false)
+  // Coupon code (migration 192): local copy seeded from the server, replaced by the API response after create/toggle.
+  const [coupon, setCoupon] = useState<AffCoupon | null>(data.coupon)
+  const [couponInput, setCouponInput] = useState('')
+  const [couponLoading, setCouponLoading] = useState(false)
+  const [couponNotReady, setCouponNotReady] = useState(false)   // API answered code 'not_ready' (migration not run yet)
+  const [copiedKey, setCopiedKey] = useState<'code' | 'snippet' | null>(null)
+  // Saved payout details (migration 192): seeded from the server, replaced by the PUT response.
+  const [savedPayout, setSavedPayout] = useState<AffPayoutDetails | null>(data.payout)
+  const [editPayout, setEditPayout] = useState(false)
+  const [payoutForm, setPayoutForm] = useState(prefillOf(data.payout))
+  const [payoutLoading, setPayoutLoading] = useState(false)
   const now = data.nowMs   // server time (no Date.now() in render → hydration & purity)
   const router = useRouter()
   // Header "Withdraw" opens the form in the Withdrawals tab; on phones it renders below the fold, so scroll to it.
@@ -187,8 +234,79 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
     if (!res.ok) { toast.error(j.error ?? 'Request failed'); return }
     toast.success('Withdrawal request sent')
     setShowWithdraw(false)
-    setForm({ amount: '', bank_name: '', bank_account: '', account_name: '' })
+    setForm({ amount: '', ...prefillOf(savedPayout) })   // keep the saved bank details prefilled for next time
     router.refresh()   // server numbers re-fetched; tab stays on Withdrawals (location.reload() sent people back to Orders)
+  }
+
+  // ── Coupon code (migration 192) ──
+  const couponValid = COUPON_RE.test(couponInput)
+  const shopHost = data.shopOrigin.replace(/^https?:\/\//, '')
+  const couponSnippet = coupon ? `Use code ${coupon.code} for ${fmtPct(coupon.valuePct)}% off at ${shopHost}` : ''
+  async function copyKeyed(key: 'code' | 'snippet', text: string, msg: string) {
+    const ok = await copyText(text)
+    if (ok) { setCopiedKey(key); toast.success(msg); setTimeout(() => setCopiedKey(null), 1500) }
+    else toast.error('Copy failed — long-press the text to copy')
+  }
+  // Shared handling for POST (create) and PATCH (toggle): same response shape, same error codes.
+  async function couponRequest(method: 'POST' | 'PATCH', body: Record<string, unknown>): Promise<boolean> {
+    setCouponLoading(true)
+    const res = await fetch('/api/affiliate/coupon', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const j: ApiJson = await res.json().catch(() => ({}))
+    setCouponLoading(false)
+    if (!res.ok || !j.ok) {
+      if (j.code === 'not_ready') { setCouponNotReady(true); return false }
+      const msg: Record<string, string> = {
+        invalid_code: 'Use 4 to 12 letters or digits',
+        taken: 'That code is already taken — try another',
+        exists: 'You already have a coupon code',
+        disabled: 'Coupon codes are currently disabled by the store',
+      }
+      toast.error((j.code && msg[j.code]) || j.error || 'Request failed')
+      if (j.code === 'exists') router.refresh()   // load the code that already exists
+      return false
+    }
+    const c = couponFromApi(j.coupon)
+    if (c) setCoupon(c)
+    router.refresh()   // keep server data in step with the local copy
+    return true
+  }
+  async function onCreateCoupon(e: React.FormEvent) {
+    e.preventDefault()
+    if (!couponValid) { toast.error('Use 4 to 12 letters or digits'); return }
+    if (await couponRequest('POST', { code: couponInput })) { toast.success('Coupon code created'); setCouponInput('') }
+  }
+  async function onToggleCoupon() {
+    if (!coupon) return
+    const next = !coupon.active
+    if (await couponRequest('PATCH', { active: next })) toast.success(next ? 'Coupon active' : 'Coupon paused')
+  }
+
+  // ── Payout details (migration 192) ──
+  function openPayoutEdit() {
+    setPayoutForm(prefillOf(savedPayout))
+    setEditPayout(true)
+  }
+  async function onSavePayout(e: React.FormEvent) {
+    e.preventDefault()
+    const bank_name = payoutForm.bank_name.trim(), bank_account = payoutForm.bank_account.trim(), account_name = payoutForm.account_name.trim()
+    if (!bank_name || !bank_account || !account_name) { toast.error('Fill in bank, account number and holder name'); return }
+    setPayoutLoading(true)
+    const res = await fetch('/api/affiliate/payout-details', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bank_name, bank_account, account_name }),
+    })
+    const j: ApiJson = await res.json().catch(() => ({}))
+    setPayoutLoading(false)
+    if (!res.ok) { toast.error(j.code === 'not_ready' ? 'Saved payout details are not available yet' : (j.error ?? 'Could not save payout details')); return }
+    const saved: AffPayoutDetails = {
+      bank_name: j.bank_name ?? bank_name, bank_account: j.bank_account ?? bank_account, account_name: j.account_name ?? account_name,
+      updated_at: j.updated_at ?? null,
+    }
+    setSavedPayout(saved)
+    setForm(p => ({ ...p, ...prefillOf(saved) }))   // withdrawal form follows the saved details
+    setEditPayout(false)
+    toast.success('Payout details saved')
+    router.refresh()
   }
 
   const orders = showAllOrders ? data.attributions : data.attributions.slice(0, 30)
@@ -327,6 +445,69 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
         {/* ── LINKS ── */}
         {tab === 'links' && (
           <div className="space-y-4">
+            {/* Personal coupon code (migration 192): attribution by code, for TikTok / Instagram where links do not carry over */}
+            <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
+              <div className="flex items-center gap-1.5">
+                <Ticket className="h-3.5 w-3.5 text-gray-500" />
+                <p className="text-sm font-semibold text-gray-900">Your coupon code</p>
+                {coupon && data.couponEnabled && !couponNotReady && (
+                  <span className={`ml-auto text-[11px] font-medium px-1.5 py-0.5 rounded-md border ${coupon.active ? 'border-gray-900 text-gray-900' : 'border-gray-200 text-gray-500'}`}>
+                    {coupon.active ? 'Active' : 'Paused'}
+                  </span>
+                )}
+              </div>
+              {!data.couponEnabled ? (
+                <p className="text-xs text-gray-500">Coupon codes are currently disabled by the store.</p>
+              ) : couponNotReady ? (
+                <p className="text-xs text-gray-500">Coupon codes are not available yet. Please check back soon.</p>
+              ) : coupon ? (
+                <>
+                  <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-3">
+                    <span className={`flex-1 font-mono text-2xl font-bold tracking-widest select-all ${coupon.active ? 'text-gray-900' : 'text-gray-400'}`}>{coupon.code}</span>
+                    <button type="button" onClick={() => copyKeyed('code', coupon.code, 'Code copied')} className="text-gray-700 hover:text-gray-900 shrink-0" aria-label="Copy coupon code">
+                      {copiedKey === 'code' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  <p className="text-xs text-gray-600 tabular-nums">
+                    {fmtPct(coupon.valuePct)}% off for customers · {coupon.usesCount} {coupon.usesCount === 1 ? 'use' : 'uses'}{coupon.minOrder > 0 ? ` · minimum order ${rm(coupon.minOrder)}` : ''}
+                  </p>
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-xs text-gray-500">{coupon.active ? 'Customers can use this code at checkout.' : 'Paused — the code is rejected at checkout until you resume it.'}</p>
+                    <button type="button" role="switch" aria-checked={coupon.active} onClick={onToggleCoupon} disabled={couponLoading}
+                      className="inline-flex items-center gap-2 shrink-0 text-xs font-semibold text-gray-700 disabled:opacity-50" aria-label={coupon.active ? 'Pause coupon' : 'Activate coupon'}>
+                      <span className={`relative inline-block h-5 w-9 rounded-full transition-colors ${coupon.active ? 'bg-gray-800' : 'bg-gray-300'}`}>
+                        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${coupon.active ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                      </span>
+                      {coupon.active ? 'Active' : 'Paused'}
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5">
+                    <span className="text-xs text-gray-600 flex-1 truncate select-all">{couponSnippet}</span>
+                    <button type="button" onClick={() => copyKeyed('snippet', couponSnippet, 'Text copied')} className="text-gray-700 hover:text-gray-900 shrink-0" aria-label="Copy share text">
+                      {copiedKey === 'snippet' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-gray-500">Orders that use your code are credited to you even without a link click, so it works in TikTok and Instagram bios and captions.</p>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-gray-600">
+                    Customers who type your code at checkout get {fmtPct(data.couponPct)}% off{data.couponMinOrder > 0 ? ` on orders of ${rm(data.couponMinOrder)} or more` : ''} and the order is credited to you, even without clicking your link. Useful for TikTok and Instagram, where links do not carry over.
+                  </p>
+                  <form onSubmit={onCreateCoupon} className="flex gap-2">
+                    <input value={couponInput} onChange={e => setCouponInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12))}
+                      placeholder="e.g. AINA10" maxLength={12} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                      className={`${inputCls} font-mono tracking-widest uppercase flex-1`} aria-label="Coupon code" />
+                    <button type="submit" disabled={!couponValid || couponLoading}
+                      className="shrink-0 bg-gray-900 text-white text-sm font-semibold px-4 py-2.5 rounded-xl hover:bg-gray-800 disabled:opacity-40">
+                      {couponLoading ? 'Creating…' : 'Create code'}
+                    </button>
+                  </form>
+                  <p className="text-[11px] text-gray-500">4 to 12 letters or digits. Pick something customers can remember, like your name. One code per affiliate.</p>
+                </>
+              )}
+            </div>
+
             <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
               <div className="flex gap-1 bg-gray-100 p-1 rounded-lg">
                 {([['product', 'Product'], ['lp', 'Promo page'], ['store', 'Store']] as const).map(([k, label]) => (
@@ -537,6 +718,62 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
         {/* ── WITHDRAWALS ── */}
         {tab === 'withdrawals' && (
           <div className="space-y-4">
+            {/* Saved payout details (migration 192): prefill the request form; required for automatic payouts */}
+            <div className="bg-white rounded-2xl border border-gray-200 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-1.5">
+                  <Landmark className="h-3.5 w-3.5 text-gray-500" />
+                  <h2 className="text-sm font-semibold text-gray-900">Payout details</h2>
+                </div>
+                {!editPayout && (
+                  <button type="button" onClick={openPayoutEdit}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-gray-700 border border-gray-200 rounded-lg px-2.5 py-1.5 hover:bg-gray-50">
+                    <Pencil className="h-3.5 w-3.5" /> {savedPayout ? 'Edit' : 'Add'}
+                  </button>
+                )}
+              </div>
+              {editPayout ? (
+                <form onSubmit={onSavePayout} className="mt-3 space-y-3">
+                  <Field label="Bank">
+                    <select required value={payoutForm.bank_name} onChange={e => setPayoutForm(p => ({ ...p, bank_name: e.target.value }))} className={`${inputCls} bg-white`}>
+                      <option value="">Select a bank</option>
+                      {/* keep a previously saved bank that is not in the list so it is not silently dropped */}
+                      {payoutForm.bank_name && !BANKS.includes(payoutForm.bank_name) && <option value={payoutForm.bank_name}>{payoutForm.bank_name}</option>}
+                      {BANKS.map(b => <option key={b} value={b}>{b}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Account number">
+                    <input required inputMode="numeric" value={payoutForm.bank_account} onChange={e => setPayoutForm(p => ({ ...p, bank_account: e.target.value.replace(/\D/g, '') }))}
+                      placeholder="Digits only" className={`${inputCls} font-mono`} />
+                  </Field>
+                  <Field label="Account holder name">
+                    <input required value={payoutForm.account_name} onChange={e => setPayoutForm(p => ({ ...p, account_name: e.target.value }))}
+                      placeholder="As shown in your bank records" className={inputCls} />
+                  </Field>
+                  <div className="flex gap-2 pt-1">
+                    <button type="submit" disabled={payoutLoading} className="flex-1 bg-gray-900 text-white text-sm font-semibold py-2.5 rounded-xl hover:bg-gray-800 disabled:opacity-50">
+                      {payoutLoading ? 'Saving…' : 'Save details'}
+                    </button>
+                    <button type="button" onClick={() => setEditPayout(false)} className="px-4 border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50">Cancel</button>
+                  </div>
+                </form>
+              ) : savedPayout ? (
+                <div className="mt-3 text-sm text-gray-700 space-y-0.5">
+                  <p className="font-semibold text-gray-900">{savedPayout.bank_name}</p>
+                  <p className="font-mono tabular-nums">{maskAccount(savedPayout.bank_account)}</p>
+                  <p>{savedPayout.account_name}</p>
+                  {savedPayout.updated_at && <p className="text-[11px] text-gray-500 pt-1">Updated {dt(savedPayout.updated_at)}</p>}
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-gray-500">No payout details saved yet. Save them once and every withdrawal request is prefilled.</p>
+              )}
+              {data.autoPayout.enabled && (
+                <p className="mt-3 text-[11px] text-gray-500 border-t border-gray-100 pt-3">
+                  Automatic payouts: every {data.autoPayout.dayLabel}, your full balance is paid out when it reaches the minimum. You can still request manually.
+                </p>
+              )}
+            </div>
+
             {showWithdraw && (
               <div ref={wdRef} className="bg-white rounded-2xl border border-gray-200 p-4 scroll-mt-4">
                 <div className="flex items-center justify-between mb-3">
@@ -549,6 +786,9 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
                       onChange={e => setForm(p => ({ ...p, amount: e.target.value }))}
                       placeholder={`Min ${rm(data.minWithdraw)} · max ${rm(data.balance)}`} className={inputCls} />
                   </Field>
+                  {savedPayout && form.bank_account === savedPayout.bank_account && (
+                    <p className="text-[11px] text-gray-500">Bank details prefilled from your saved payout details.</p>
+                  )}
                   <Field label="Bank">
                     <select required value={form.bank_name} onChange={e => setForm(p => ({ ...p, bank_name: e.target.value }))} className={`${inputCls} bg-white`}>
                       <option value="">Select a bank</option>
@@ -617,6 +857,25 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
                 </div>
               )}
             </div>
+
+            {/* Monthly statements (migration 192): GET /api/affiliate/statement?month=YYYY-MM → CSV download */}
+            {data.statementMonths.length > 0 && (
+              <div className="bg-white rounded-2xl border border-gray-200 p-4">
+                <div className="flex items-center gap-1.5">
+                  <FileDown className="h-3.5 w-3.5 text-gray-500" />
+                  <p className="text-sm font-semibold text-gray-900">Statements</p>
+                </div>
+                <p className="text-[11px] text-gray-500 mt-1">CSV with your commission lines and payouts for the month.</p>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {data.statementMonths.map(ym => (
+                    <a key={ym} href={`/api/affiliate/statement?month=${ym}`} download
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-gray-700 border border-gray-200 rounded-lg bg-white hover:bg-gray-50">
+                      <FileDown className="h-3.5 w-3.5" /> {monthLabel(ym)}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -633,6 +892,15 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
                 <li>Withdraw to your bank once your balance reaches {rm(data.minWithdraw)}. One request at a time.</li>
                 <li>Withdrawals are paid by bank transfer within 1 to 3 working days after approval.</li>
               </ol>
+            </div>
+            <div>
+              <p className="font-semibold text-gray-900 mb-1.5">Also counts for you</p>
+              <ul className="list-disc list-inside space-y-1 text-gray-700">
+                {data.couponEnabled && (
+                  <li>Your coupon code also credits you: when a customer uses it at checkout, the order counts for you even without a link click.</li>
+                )}
+                <li>Customers who are logged in when they click your link are tracked across their devices for {data.windowDays} days.</li>
+              </ul>
             </div>
             <div>
               <p className="font-semibold text-gray-900 mb-1.5">What does not count</p>

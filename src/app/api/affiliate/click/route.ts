@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@/lib/supabase/server'
 import { rateLimitDb } from '@/lib/rate-limit-db'
 import { safeClientIp } from '@/lib/order-guard'
 import { normalizeAffCode, normalizeAffSource } from '@/lib/affiliate-attribution'
@@ -103,5 +104,15 @@ export async function POST(request: Request) {
     ins = await sb.from('affiliate_clicks').insert(base).select('id').single()
   }
   if (ins.error || !ins.data) return NextResponse.json({ ok: false }, { status: 200 })
+
+  // Atribusi ikut AKAUN (migration 192): pelanggan log masuk → simpan klik terakhir pada profil, supaya order di
+  // peranti lain dalam tetingkap tetap dikira (stamp: kupon > pautan > akaun). Bukan diri sendiri. Best-effort.
+  try {
+    const userClient = await createClient()
+    const { data: { user } } = await userClient.auth.getUser()
+    if (user && user.id !== aff.id) {
+      await sb.from('profiles').update({ aff_code: code, aff_at: new Date().toISOString(), aff_click: ins.data.id, aff_src: source ?? null }).eq('id', user.id)
+    }
+  } catch { /* lajur belum wujud / tiada sesi */ }
   return NextResponse.json({ ok: true, id: ins.data.id })
 }

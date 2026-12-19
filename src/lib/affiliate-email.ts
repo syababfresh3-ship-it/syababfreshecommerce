@@ -1,7 +1,9 @@
 // Emel affiliate (pakej stabil 17 Dis 2026) — polisi: WA pelanggan hanya tracking, emel untuk selebihnya.
 //
-// Tiga emel transaksi untuk program affiliate: (1) selamat datang + kod rujukan,
-// (2) komisen dikreditkan, (3) pengeluaran dibayar / ditolak. Semua teks BI —
+// Lima emel transaksi untuk program affiliate: (1) selamat datang + kod rujukan,
+// (2) komisen dikreditkan, (3) pengeluaran dibayar / ditolak, (4) payout berjadual
+// dicipta automatik (cron affiliate-payout, migration 192), (5) butiran bank payout
+// ditukar (amaran keselamatan — PUT /api/affiliate/payout-details). Semua teks BI —
 // keputusan pemilik: semua teks yang dihadap affiliate dalam Bahasa Inggeris.
 //
 // Penghantar: ZeptoMail, endpoint & env yang SAMA dengan lib/zeptomail.ts
@@ -331,6 +333,108 @@ export async function sendAffiliateWithdrawalEmail({ to, name, amount, status, n
     return await send({ to, toName, subject, html, text })
   } catch (err) {
     console.error('[affiliate-email] withdrawal failed:', err)
+    return false
+  }
+}
+
+// ─── helpers: bank masking ────────────────────────────────────────────────────
+
+/** "••••1234" — hanya 4 digit terakhir; nombor penuh TIDAK pernah masuk emel (PDPA). */
+function maskedAccount(last4: string | null | undefined): string {
+  const d = String(last4 ?? '').replace(/\D/g, '').slice(-4)
+  return d ? `••••${d}` : '••••'
+}
+
+function bankLine(bankName: string | null | undefined, last4: string | null | undefined): string {
+  const b = (bankName ?? '').trim()
+  return b ? `${b} ${maskedAccount(last4)}` : maskedAccount(last4)
+}
+
+// ─── email 4: scheduled (automatic) payout created ────────────────────────────
+
+export async function sendAffiliatePayoutScheduledEmail({ to, name, amount, bankName, last4 }: {
+  to: string
+  name?: string | null
+  amount: number
+  bankName?: string | null
+  last4?: string | null
+}): Promise<boolean> {
+  try {
+    if (!isEmail(to)) return false
+    if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) return false
+    const dashboard = affiliateDashboardUrl()
+    const toName    = (name ?? '').trim() || 'Affiliate'
+    const bank      = bankLine(bankName, last4)
+    const subject   = `Your payout is on its way: ${rm(amount)}`
+
+    const html = layout(subject, `
+      <p style="${HI}">${greetingName(name)}</p>
+      <h1 style="${H1}">Your payout is on its way</h1>
+      <p style="${P}">A withdrawal of <strong style="color:#111827;">${rm(amount)}</strong> was created automatically for your available balance.</p>
+      <p style="${P}">It will be transferred to <strong style="color:#111827;">${esc(bank)}</strong> within 1 to 3 working days. No action is needed from you.</p>
+      ${noteBox('Payout bank account', bank)}
+      ${button(dashboard, 'View withdrawals')}
+      <p style="margin:20px 0 0;font-size:12px;color:#9ca3af;text-align:center;line-height:1.6;">
+        Need to change the account? Update your payout details in the dashboard before the next payout day.
+      </p>
+    `)
+
+    const text = [
+      greetingText(name),
+      '',
+      `A withdrawal of ${rm(amount)} was created automatically for your available balance.`,
+      `It will be transferred to ${bank} within 1 to 3 working days. No action is needed from you.`,
+      '',
+      `View withdrawals: ${dashboard}`,
+      'Need to change the account? Update your payout details in the dashboard before the next payout day.',
+    ].join('\n')
+
+    return await send({ to, toName, subject, html, text })
+  } catch (err) {
+    console.error('[affiliate-email] payout scheduled failed:', err)
+    return false
+  }
+}
+
+// ─── email 5: payout bank details changed (security notice) ───────────────────
+
+export async function sendAffiliateBankChangedEmail({ to, name, bankName, last4 }: {
+  to: string
+  name?: string | null
+  bankName?: string | null
+  last4?: string | null
+}): Promise<boolean> {
+  try {
+    if (!isEmail(to)) return false
+    const dashboard = affiliateDashboardUrl()
+    const support   = `https://wa.me/${SUPPORT_WA}`
+    const toName    = (name ?? '').trim() || 'Affiliate'
+    const bank      = bankLine(bankName, last4)
+    const subject   = 'Your payout bank details were updated'
+
+    const html = layout(subject, `
+      <p style="${HI}">${greetingName(name)}</p>
+      <h1 style="${H1}">Your payout bank details were updated</h1>
+      <p style="${P}">The bank account for your affiliate payouts was changed just now to <strong style="color:#111827;">${esc(bank)}</strong>.</p>
+      <p style="${P}">If you made this change, no action is needed. Future payouts will go to this account.</p>
+      <p style="${P}"><strong style="color:#111827;">If this was not you, contact support immediately</strong> so we can pause payouts and secure your account:
+        <a href="${esc(support)}" style="color:#111827;text-decoration:underline;">WhatsApp support</a></p>
+      ${button(dashboard, 'Review payout details')}
+    `)
+
+    const text = [
+      greetingText(name),
+      '',
+      `The bank account for your affiliate payouts was changed just now to ${bank}.`,
+      'If you made this change, no action is needed. Future payouts will go to this account.',
+      `If this was not you, contact support immediately so we can pause payouts and secure your account: ${support}`,
+      '',
+      `Review payout details: ${dashboard}`,
+    ].join('\n')
+
+    return await send({ to, toName, subject, html, text })
+  } catch (err) {
+    console.error('[affiliate-email] bank changed failed:', err)
     return false
   }
 }
