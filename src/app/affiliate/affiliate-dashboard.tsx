@@ -188,7 +188,8 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
   }, [showWithdraw, tab])
 
   const canWithdraw = data.balance >= data.minWithdraw && !data.hasPendingWithdrawal
-  const conversion = data.clicks30 > 0 ? (data.orders30 / data.clicks30) * 100 : 0
+  // Dihadkan 100%: pesanan melalui kod kupon / akaun tidak semestinya ada klik, jadi orders ÷ clicks boleh melebihi 100%.
+  const conversion = data.clicks30 > 0 ? Math.min(100, (data.orders30 / data.clicks30) * 100) : 0
   const monthDiff = data.thisMonth - data.lastMonth
 
   // ── Links ──

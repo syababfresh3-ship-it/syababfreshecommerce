@@ -1,0 +1,112 @@
+<!doctype html><html lang="ms"><head><meta charset="utf-8"><title>SOP Admin — Program Affiliate SyababFresh</title>
+<style>
+@page { size: A4; margin: 16mm 14mm 16mm 14mm; }
+:root { --ink:#111827; --muted:#6b7280; --line:#e5e7eb; --soft:#f3f4f6; --red:#b91c1c; }
+* { box-sizing: border-box; }
+body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); font-size: 11.5pt; line-height: 1.45; margin:0; }
+h1 { font-size: 24pt; margin: 0 0 4px; letter-spacing:-0.3px; }
+h2 { font-size: 15pt; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1.5px solid var(--ink); break-after: avoid; }
+h3 { font-size: 12.5pt; margin: 14px 0 6px; break-after: avoid; }
+p { margin: 0 0 8px; } .sub { color: var(--muted); font-size: 10.5pt; }
+ol, ul { margin: 0 0 8px 20px; padding: 0; } li { margin: 0 0 4px; } .steps li { margin-bottom: 7px; }
+figure { margin: 10px 0 14px; break-inside: avoid; } figcaption { font-size: 9.5pt; color: var(--muted); margin-top: 4px; line-height:1.3; }
+.wide { width: 100%; max-width: 160mm; margin: 0 auto; border: 1px solid var(--line); border-radius: 8px; display:block; }
+.callout { border-left: 3px solid var(--ink); background: var(--soft); padding: 8px 12px; margin: 10px 0; break-inside: avoid; }
+.warn { border-left-color: var(--red); }
+table { width:100%; border-collapse: collapse; font-size: 10.5pt; margin: 6px 0 10px; } tr { break-inside: avoid; }
+th, td { text-align:left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+th { font-size: 9.5pt; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.kbd { font-weight:700; } code { font-family: ui-monospace, Menlo, monospace; font-size: 10pt; background: var(--soft); padding: 1px 4px; border-radius: 3px; }
+.pb { break-before: page; }
+.foot { color: var(--muted); font-size: 9pt; margin-top: 24px; border-top: 1px solid var(--line); padding-top: 8px; }
+</style></head><body>
+
+<h1>SOP Admin: Program Affiliate</h1>
+<p class="sub">SyababFresh · Admin › AFFILIATE › Affiliates · shop.syababfresh.my/admin/affiliates · versi 19 Dis 2026 · page ini untuk <b>super admin</b> sahaja</p>
+
+<div class="callout">
+<b>Tiga perkara paling penting.</b> (1) Komisen <b>automatik</b>: sistem kira, tahan 7 hari, kredit, dan tarik balik bila refund. Admin tak perlu kira apa-apa. (2) Kerja admin yang sebenar hanya <b>bayar pengeluaran</b>: pindah ke bank affiliate, kemudian tekan <span class="kbd">Mark as paid</span>. (3) <b>Jangan sekali-kali</b> ubah baki affiliate atau kadar terus dalam pangkalan data. Semua melalui page admin.
+</div>
+
+<h2>1. Bagaimana program ini berjalan</h2>
+<table>
+<tr><th>Langkah</th><th>Siapa</th><th>Apa berlaku</th></tr>
+<tr><td>Sertai</td><td>Pelanggan sendiri</td><td>Daftar akaun kedai biasa, buka /affiliate/join, isi telefon, setuju terma, satu klik. Tiada kelulusan admin. Kod 6 aksara diberi automatik.</td></tr>
+<tr><td>Kongsi</td><td>Affiliate</td><td>Pautan produk dengan <code>?aff=KOD</code>, pautan halaman promo, pautan kedai, atau kod kupon peribadi (pelanggan taip di checkout, dapat diskaun).</td></tr>
+<tr><td>Pesanan</td><td>Sistem</td><td>Baris komisen dicipta per produk: harga selepas diskaun × kadar produk. Keutamaan: kupon, kemudian pautan, kemudian akaun pelanggan yang log masuk semasa klik.</td></tr>
+<tr><td>Hantar &amp; bayar</td><td>Team seperti biasa</td><td>Bila pesanan Delivered dan dibayar (COD dikira dibayar), tempoh tahan 7 hari bermula. Pindahan bank perlu ditanda Paid dulu.</td></tr>
+<tr><td>Kredit</td><td>Sistem (cron setiap jam)</td><td>Selepas 7 hari, komisen masuk baki affiliate dan emel dihantar.</td></tr>
+<tr><td>Refund / batal</td><td>Sistem</td><td>Komisen pending dibatalkan. Komisen yang sudah dikredit ditarik balik jika refund dalam 30 hari selepas penghantaran, termasuk refund separa (berkadar). Lebih 30 hari, syarikat tanggung.</td></tr>
+<tr><td>Pengeluaran</td><td>Affiliate minta, admin bayar</td><td>Minimum RM10. Admin pindah bank, tekan Mark as paid. Emel dihantar automatik.</td></tr>
+</table>
+
+<h2>2. Page admin</h2>
+<figure><img class="wide" src="fig/10-admin-affiliates.jpg" alt="Senarai affiliate di admin"><figcaption>Tab Affiliates: setiap affiliate dengan kod, kupon, tarikh sertai, klik 30 hari, pesanan, komisen dikredit, pending, dan baki. Toggle Active / Removed di atas senarai.</figcaption></figure>
+<table>
+<tr><th>Tab</th><th>Guna untuk</th></tr>
+<tr><td>Affiliates</td><td>Senarai aktif dan yang dibuang. Carian nama, emel, telefon, kod. <span class="kbd">Remove</span> menyekat affiliate (pautan berhenti, tak boleh sertai semula). <span class="kbd">Reactivate</span> dalam senarai Removed memulihkan. <span class="kbd">Generate link</span> untuk pautan jemputan sekali guna, jarang perlu sebab pelanggan boleh sertai sendiri.</td></tr>
+<tr><td>Commissions</td><td>Setiap baris komisen dengan status dan sebab. Tapis ikut status, cari nama atau nombor pesanan. CSV. <span class="kbd">Monthly statement CSV</span>: penyata bulanan semua affiliate untuk akaun.</td></tr>
+<tr><td>Withdrawals</td><td>Permohonan pengeluaran. Butang Approve, Mark as paid, Reject. Chip Auto untuk permohonan automatik. CSV.</td></tr>
+<tr><td>Settings</td><td>Tempoh tahan, tetingkap klik, minimum keluar, tetingkap clawback, suis WhatsApp affiliate, kupon (suis, peratus, minimum order), payout automatik dan harinya.</td></tr>
+</table>
+<p>Kadar komisen setiap produk diset di <span class="kbd">Products</span> (medan Komisen Affiliate %), bukan di page ini. Sekarang 1% untuk kebanyakan produk, 5% untuk Jus Delima, Fresh Figs, dan Avocado Hass Australia.</p>
+
+<h2 class="pb">3. Kerja harian dan mingguan</h2>
+<h3>A. Pesanan dari affiliate (setiap hari, seperti biasa)</h3>
+<ol class="steps">
+<li>Pesanan affiliate masuk di Admin › Orders seperti pesanan lain. Tiada tindakan khas. Kelulusan COD pertama, hantar, tanda Delivered, tanda Paid untuk pindahan bank: semuanya seperti SOP pesanan biasa.</li>
+<li>Detail pesanan ada kad <span class="kbd">Affiliate</span>: siapa merujuk, produk, kadar, status komisen. Kalau pelanggan tanya tentang komisen, rujuk kad ini.</li>
+<li>Jangan tanda Delivered sebelum barang benar-benar sampai. Tempoh tahan dan komisen bermula dari situ.</li>
+</ol>
+<h3>B. Pengeluaran (semak setiap hari bekerja, atau bila amaran masuk)</h3>
+<ol class="steps">
+<li>Amaran masuk ke grup WhatsApp staf bila ada permohonan baharu, dan sekali sehari bila ada permohonan tertunggak lebih 2 hari (kad Amaran operasi, jenis Affiliate, mesti ditick).</li>
+<li>Admin › Affiliates › <span class="kbd">Withdrawals</span>. Semak nama pemegang akaun sepadan dengan nama affiliate. Kalau meragukan, tekan <span class="kbd">Reject (return balance)</span> dengan nota, baki dipulangkan automatik.</li>
+<li>Tekan <span class="kbd">Approve</span> (pilihan, tanda sedang diproses). Buat pindahan di app bank syarikat ikut butiran yang tertera.</li>
+<li>Tekan <span class="kbd">Mark as paid</span>, letak rujukan transfer dalam nota admin. Sistem rekod siapa bayar dan bila, dan hantar emel kepada affiliate. Janji kepada affiliate: 1 hingga 3 hari bekerja.</li>
+<li>Payout automatik (jika pemilik hidupkan di Settings): pada hari yang ditetapkan, sistem cipta permohonan untuk semua affiliate yang layak dan hantar satu amaran "weekly payout batch". Admin tetap pindah dan tekan Mark as paid satu-satu. Gunakan <span class="kbd">Download CSV</span> untuk senarai pindahan.</li>
+</ol>
+<h3>C. Refund dan pembatalan</h3>
+<ul>
+<li>Batal atau refund pesanan seperti biasa (Admin › Orders, atau modul Refund). Komisen diuruskan automatik. Refund separa dalam modul Refund menolak bahagian item itu sahaja bila status refund jadi <span class="kbd">Selesai</span>.</li>
+<li>Baki affiliate boleh jadi negatif kalau komisen sudah dibayar keluar dan pesanan direfund dalam 30 hari. Itu normal. Komisen baharu menampung. Jangan "betulkan" secara manual.</li>
+</ul>
+<h3>D. Akaun bermasalah</h3>
+<ul>
+<li>Pesanan palsu, beli sendiri guna akaun lain, spam: <span class="kbd">Remove</span>. Komisen pending ditahan, affiliate tak boleh sertai semula sendiri. Catat sebab dalam nota pengeluaran atau mesej kepada pemilik.</li>
+<li>Semakan beli-sendiri automatik ikut akaun, telefon, dan emel. Kalau nampak corak lain (alamat sama berulang), rujuk kepada pemilik sebelum bayar.</li>
+</ul>
+
+<h2>4. Tetapan (pemilik putuskan, admin jangan ubah sesuka hati)</h2>
+<figure><img class="wide" src="fig/11-admin-settings.jpg" alt="Tab Settings"><figcaption>Nilai semasa: tahan 7 hari, tetingkap klik 30 hari, minimum RM10, clawback 30 hari, kupon 5% tanpa minimum order, payout automatik mati, hari Isnin.</figcaption></figure>
+<table>
+<tr><th>Tetapan</th><th>Nilai semasa</th><th>Kesan jika diubah</th></tr>
+<tr><td>Hold period</td><td>7 hari</td><td>Lebih pendek: komisen masuk cepat, risiko refund selepas bayar naik.</td></tr>
+<tr><td>Click window</td><td>30 hari</td><td>Berapa lama klik dikira.</td></tr>
+<tr><td>Minimum withdrawal</td><td>RM10</td><td>Lebih rendah: lebih banyak pindahan kecil untuk admin.</td></tr>
+<tr><td>Clawback window</td><td>30 hari</td><td>Refund selepas tempoh ini ditanggung syarikat. 0 = sentiasa tolak.</td></tr>
+<tr><td>Affiliate coupon codes</td><td>Hidup, 5%, min order RM0</td><td>Peratus hanya untuk kod yang dicipta selepas perubahan. Syarikat tanggung diskaun ini.</td></tr>
+<tr><td>Automatic payouts</td><td>Mati, Isnin</td><td>Hidupkan bila pasukan sedia bayar batch mingguan.</td></tr>
+<tr><td>WhatsApp to affiliates</td><td>Mati</td><td>Emel sentiasa dihantar. WhatsApp hanya jika pemilik benarkan.</td></tr>
+</table>
+
+<h2>5. Soalan dari affiliate dan cara jawab</h2>
+<table>
+<tr><th>Soalan</th><th>Semak</th><th>Jawapan</th></tr>
+<tr><td>"Pelanggan saya beli, tapi tiada komisen."</td><td>Detail pesanan › kad Affiliate. Kalau kosong: pelanggan klik dalam app TikTok/IG lalu beli di pelayar lain, lebih 30 hari, atau telefon/emel sama dengan affiliate.</td><td>Sistem hanya kira kalau pautan diklik dalam pelayar yang sama atau kod kupon digunakan. Minta pelanggan guna kod kupon affiliate lain kali. Tiada tambahan manual.</td></tr>
+<tr><td>"Bila duit masuk?"</td><td>Tab Orders affiliate: status On hold until.</td><td>7 hari selepas hantar dan bayar. Pengeluaran 1 hingga 3 hari bekerja.</td></tr>
+<tr><td>"Komisen saya hilang."</td><td>Commissions: status Reversed dan sebab.</td><td>Pesanan dibatalkan atau direfund. Tunjuk nombor pesanan.</td></tr>
+<tr><td>"Nak tukar bank."</td><td>Affiliate ubah sendiri di Withdrawals › Payout details.</td><td>Sistem hantar emel amaran. Kalau affiliate kata bukan dia yang tukar, hentikan bayaran dan maklumkan pemilik.</td></tr>
+<tr><td>"Nak kadar lebih tinggi."</td><td>Kadar ikut produk.</td><td>Rujuk pemilik. Kadar diset di Products.</td></tr>
+</table>
+
+<h2>6. Larangan</h2>
+<ul>
+<li>Jangan ubah baki, kod, atau status komisen dalam pangkalan data. Semua tindakan ada jejak audit melalui page admin.</li>
+<li>Jangan bayar pengeluaran ke akaun yang namanya tak sepadan tanpa semak dengan affiliate.</li>
+<li>Jangan kongsi nombor akaun bank affiliate di WhatsApp. Amaran sistem sengaja tak sertakan nombor akaun.</li>
+<li>Jangan janjikan kadar atau tarikh bayaran yang bukan dalam tetapan.</li>
+</ul>
+
+<p class="foot">SyababFresh · SOP Admin Program Affiliate · 19 Dis 2026 · Panduan untuk affiliate ada dalam fail berasingan.</p>
+</body></html>
