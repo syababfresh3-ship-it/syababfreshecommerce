@@ -62,9 +62,11 @@ export async function GET(req: Request) {
       }
     }
 
+    // Retention klik (migration 191): padam affiliate_clicks > 180 hari — jadual tidak membesar tanpa had. Toleran bila RPC belum wujud.
+    const { data: pruned } = await admin.rpc('affiliate_clicks_prune', { p_days: 180 }).then(r => r, () => ({ data: null }))
     await stampHeartbeat(admin, 'affiliate-credit')
     await setAgentStatus(admin, { agent: 'nurul', state: 'idle', task: 'Siap: kredit komisen affiliate' })
-    return Response.json({ ok: true, affiliates: rows.length, total: Math.round(total * 100) / 100, notified, emailed })
+    return Response.json({ ok: true, affiliates: rows.length, total: Math.round(total * 100) / 100, notified, emailed, pruned: pruned ?? null })
   } catch (err) {
     await stampHeartbeatError(admin, 'affiliate-credit', err).catch(() => {})
     await setAgentStatus(admin, { agent: 'nurul', state: 'idle', task: 'Gagal: kredit komisen affiliate' })

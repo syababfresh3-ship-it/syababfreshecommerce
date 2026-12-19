@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { isSuperOnlyPage } from '@/lib/admin-access'
 import { NextResponse, type NextRequest } from 'next/server'
+import { AFF_COOKIE, AFF_COOKIE_MAX_AGE_S, buildAffCookieValue, normalizeAffCode, normalizeAffSource } from '@/lib/affiliate-attribution'
 
 // Subdomain LP kurma (kurma.syababfresh.my) — aktif bila env NEXT_PUBLIC_KURMA_HOST diset.
 //   kurma.<domain>/            → rewrite /kurma           (LP gift box)
@@ -75,7 +76,7 @@ function kurmaHostRouting(request: NextRequest): NextResponse | null {
   return null
 }
 
-export async function proxy(request: NextRequest) {
+async function routeRequest(request: NextRequest): Promise<NextResponse> {
   const hostRouted = kurmaHostRouting(request)
   if (hostRouted) return hostRouted
   const posRouted = posHostRouting(request)
@@ -200,6 +201,42 @@ export async function proxy(request: NextRequest) {
   }
 
   return supabaseResponse
+}
+
+// ── Kuki attribution affiliate merentas subdomain ────────────────────────────
+// Klik pautan ?aff=KOD di kurma.syababfresh.my, beli di shop.syababfresh.my → localStorage
+// BERASINGAN per origin, jadi klien di hos kedai tak nampak klik itu. Proxy set kuki
+// first-party `sf_aff` = `KOD.<ms>[.<src>]` pada domain induk `.syababfresh.my` (httpOnly=false
+// supaya klien baca; adoptAffCookie di lib/affiliate-attribution salin ke skop '*' tanpa POST
+// klik baharu). Di localhost/127.0.0.1 tiada atribut domain. Dipasang pada APA JUGA respons
+// yang dipulangkan di atas (next/rewrite/redirect) supaya redirect pun bawa kuki. Best-effort.
+function setAffCookie(request: NextRequest, res: NextResponse) {
+  try {
+    const p = request.nextUrl.pathname
+    if (p.startsWith('/_next') || p.startsWith('/api/')) return
+    const code = normalizeAffCode(request.nextUrl.searchParams.get('aff'))
+    if (!code) return
+    const src = normalizeAffSource(request.nextUrl.searchParams.get('src'))
+    const host = (request.headers.get('host') ?? request.nextUrl.hostname).split(':')[0].toLowerCase()
+    const onMainDomain = host === 'syababfresh.my' || host.endsWith('.syababfresh.my')
+    const secure = request.nextUrl.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https'
+    res.cookies.set({
+      name: AFF_COOKIE,
+      value: buildAffCookieValue(code, Date.now(), src),
+      path: '/',
+      maxAge: AFF_COOKIE_MAX_AGE_S,
+      sameSite: 'lax',
+      secure,
+      httpOnly: false,
+      ...(onMainDomain ? { domain: '.syababfresh.my' } : {}),
+    })
+  } catch { /* kuki gagal tak boleh patahkan routing */ }
+}
+
+export async function proxy(request: NextRequest) {
+  const res = await routeRequest(request)
+  setAffCookie(request, res)
+  return res
 }
 
 export const config = {

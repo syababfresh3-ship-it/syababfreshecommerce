@@ -217,6 +217,7 @@ export async function POST(request: Request) {
   // select('*') sengaja — kolum Sprint 3H mungkin belum wujud (migration 131).
   let promoCodeId: string | null = null
   let discount = 0
+  let affGoodsDiscount = 0   // diskaun BARANG sahaja untuk asas komisen affiliate (free_shipping → 0)
   if (promo_code && typeof promo_code === 'string') {
     const code = promo_code.trim().toUpperCase()
     const { data: promo } = await supabase
@@ -240,6 +241,7 @@ export async function POST(request: Request) {
     if (!verdict.ok) return NextResponse.json({ error: verdict.error }, { status: 400 })
 
     discount = verdict.discount
+    affGoodsDiscount = verdict.freeShipping ? 0 : verdict.discount
     promoCodeId = promo!.id
   }
 
@@ -289,9 +291,10 @@ export async function POST(request: Request) {
   if (error || !order) return NextResponse.json({ error: error?.message ?? 'Gagal buat pesanan' }, { status: 500 })
 
   // Cap attribution affiliate (migration 139/165) — order guest/store (order_source lp_guest).
-  // Telefon pembeli untuk semakan beli-sendiri; asas komisen bersih diskaun promo.
+  // Telefon pembeli untuk semakan beli-sendiri; asas komisen bersih diskaun BARANG sahaja (promo hantar-percuma
+  // = diskaun kos penghantaran → 0), dihadkan pada subtotal. Jumlah order tidak berubah.
   await stampAffiliateAttributions(order.id, 'lp_guest', affLines, userId, {
-    buyerPhone: phone, buyerEmail: customerEmail, orderNumber: order.order_number ?? null, grossSubtotal: subtotal, discount,
+    buyerPhone: phone, buyerEmail: customerEmail, orderNumber: order.order_number ?? null, grossSubtotal: subtotal, discount: Math.min(affGoodsDiscount, subtotal),
   })
 
   // Sprint 3F: order masuk → tandakan sesi checkout terbengkalai (email/telefon ini,

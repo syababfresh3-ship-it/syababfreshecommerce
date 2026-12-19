@@ -37,9 +37,10 @@ export type AffWithdrawal = {
   id: string; amount: number; bank_name: string; bank_account: string; account_name: string
   status: string; requested_at: string; processed_at: string | null; admin_note: string | null
 }
-// inStock follows the storefront's own "Habis stok" rule (lib/search isSoldOut); stockQty null = stock not tracked.
+// inStock follows the storefront's own "Habis stok" rule (lib/search isSoldOut); lowStock = in stock but 5 or fewer left.
+// Internal stock quantities never reach the browser — booleans only.
 // price = lowest active variant price when the product has variants; priceFrom = variants differ in price ("from RMx").
-export type AffLinkProduct = { slug: string; name: string; pct: number; imageUrl: string | null; price: number; priceFrom: boolean; clicks: number; orders: number; amount: number; inStock: boolean; stockQty: number | null }
+export type AffLinkProduct = { slug: string; name: string; pct: number; imageUrl: string | null; price: number; priceFrom: boolean; clicks: number; orders: number; amount: number; inStock: boolean; lowStock: boolean }
 export type AffLinkLp = { slug: string; title: string; url: string; clicks: number; orders: number; amount: number }
 // Click source (migration 188): ?src= channel / referrer host → label; recent clicks with target & device.
 export type AffClickSource = { key: string; label: string; count: number }
@@ -71,7 +72,7 @@ export type AffDashboardData = {
 }
 
 const BANKS = ['Maybank', 'CIMB', 'Public Bank', 'RHB', 'Hong Leong Bank', 'AmBank', 'Bank Islam', 'Bank Rakyat', 'BSN', 'Affin Bank', 'Alliance Bank', 'OCBC', 'Standard Chartered', 'HSBC', 'Agrobank', 'Bank Muamalat']
-const WD_STATUS: Record<string, string> = { pending: 'Under review', approved: 'Approved', paid: 'Paid', rejected: 'Rejected' }
+const WD_STATUS: Record<string, string> = { pending: 'Under review', approved: 'Approved · transfer in progress', paid: 'Paid', rejected: 'Rejected' }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 const rm = (n: number) => `RM${(Number(n) || 0).toFixed(2)}`
@@ -315,6 +316,9 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
                     Show all ({data.attributions.length})
                   </button>
                 )}
+                {data.attributions.length >= 300 && (
+                  <p className="px-4 py-2.5 text-[11px] text-gray-500 border-t border-gray-100">Showing your latest 300 order lines; totals above include everything.</p>
+                )}
               </>
             )}
           </div>
@@ -392,8 +396,8 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
                   <PackageX className="h-3.5 w-3.5 mt-0.5 shrink-0" /> Out of stock right now. Customers can only join the waitlist, so pick another product to share.
                 </p>
               )}
-              {kind === 'product' && prod && prod.inStock && prod.stockQty != null && prod.stockQty <= 5 && (
-                <p className="text-[11px] text-gray-700">Low stock: {prod.stockQty} left.</p>
+              {kind === 'product' && prod && prod.lowStock && (
+                <p className="text-[11px] text-gray-700">Low stock.</p>
               )}
             </div>
 
@@ -437,7 +441,7 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
                           <td className="px-4 py-2 text-gray-900">
                             {p.name}
                             {!p.inStock ? <span className="block text-[11px] text-gray-500">Out of stock</span>
-                              : p.stockQty != null && p.stockQty <= 5 ? <span className="block text-[11px] text-gray-500">Low stock · {p.stockQty} left</span> : null}
+                              : p.lowStock ? <span className="block text-[11px] text-gray-500">Low stock</span> : null}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums text-gray-500">{(p.pct * 100).toFixed(1)}%</td>
                           <td className="px-3 py-2 text-right tabular-nums text-gray-700">{p.clicks}</td>
@@ -627,6 +631,7 @@ export function AffiliateDashboard({ data }: { data: AffDashboardData }) {
                 <li>Commission = product price after discounts × that product&apos;s rate. Delivery fees do not count.</li>
                 <li>Once the order is delivered and paid, the commission is held for {data.holdDays} days, then added to your balance.</li>
                 <li>Withdraw to your bank once your balance reaches {rm(data.minWithdraw)}. One request at a time.</li>
+                <li>Withdrawals are paid by bank transfer within 1 to 3 working days after approval.</li>
               </ol>
             </div>
             <div>

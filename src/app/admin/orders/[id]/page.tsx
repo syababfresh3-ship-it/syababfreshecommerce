@@ -62,7 +62,7 @@ function affStatusLabel(a: AffRow): string {
   if (a.status === 'reversed') return `Reversed · ${(a.reversed_reason ?? 'cancelled').replace(/^order_/, '').replace(/_/g, ' ')}`
   if (a.credit_after) {
     const t = new Date(a.credit_after)
-    return t.getTime() > Date.now() ? `On hold until ${t.toLocaleDateString('en-MY')}` : 'Crediting soon'
+    return t.getTime() > Date.now() ? `On hold until ${t.toLocaleDateString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' })}` : 'Crediting soon'
   }
   return 'Awaiting delivery'
 }

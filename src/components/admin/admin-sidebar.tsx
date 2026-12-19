@@ -128,8 +128,14 @@ const allSections: Section[] = [
       { href: '/admin/waitlist',     label: 'Waitlist',       icon: BellRing },
       // Dibuka semula 24 Sep 2026: spend Meta kini ditarik automatik (cron meta-ad-spend)
       { href: '/admin/marketing/ads', label: 'Ad Spend & ROAS', icon: TrendingUp },
-      // Dipulihkan 23 Nov 2026: program affiliate produk-link + pautan LP (migration 139/165)
-      { href: '/admin/affiliates',    label: 'Affiliate',       icon: Share2 },
+    ],
+  },
+  {
+    // Pemilik 17 Dis 2026: Affiliate jadi kumpulan sendiri (dulu bawah MARKETING). Page super-only (lib/admin-access) →
+    // kumpulan ini hilang terus untuk admin biasa (kumpulan kosong disorok).
+    label: 'AFFILIATE',
+    items: [
+      { href: '/admin/affiliates',    label: 'Affiliates',      icon: Share2 },
     ],
   },
   {

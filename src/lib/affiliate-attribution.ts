@@ -9,14 +9,27 @@
 // kod + id klik dicap pada item/order. PELAYAN yang sahkan: affiliate wujud, tetingkap
 // masa ikut masa klik di pelayan (bukan nilai di sini), kadar dari DB, bukan beli sendiri.
 // Migration 139 + 165 · lihat src/lib/affiliate-stamp.ts.
+//
+// Merentas subdomain (19 Dis 2026): localStorage berasingan per origin, jadi klik di
+// kurma.syababfresh.my tak nampak di shop.syababfresh.my. proxy.ts set kuki first-party
+// `sf_aff` pada domain induk; klien (adoptAffCookie) salin ke skop '*' tanpa POST klik baharu.
+// NOTA: fail ini diimport oleh proxy.ts — jangan sentuh window/document di peringkat modul.
 
 const KEY = 'sf_aff'
 const PRUNE_MS = 90 * 24 * 60 * 60 * 1000   // housekeeping; tetingkap sebenar dikuatkuasa pelayan
 const CODE_RE = /^[A-Z0-9]{4,16}$/
 
-export type AffEntry = { code: string; ts: number; click?: string | null }
+/** Nama kuki merentas subdomain (ditetapkan proxy.ts, dibaca klien). Nilai: `KOD.<ms>[.<src>]`. */
+export const AFF_COOKIE = 'sf_aff'
+/** Hayat kuki & tetingkap "masih sah" untuk entri kuki di klien — 30 hari (selaras lalai pelayan). */
+export const AFF_COOKIE_MAX_AGE_S = 30 * 24 * 60 * 60
+const AFF_WINDOW_MS = AFF_COOKIE_MAX_AGE_S * 1000
+
+export type AffEntry = { code: string; ts: number; click?: string | null; src?: string | null }
 /** Apa yang dihantar ke pelayan bersama item/order. */
 export type AffPayload = { code: string; at: number; click: string | null }
+/** Kandungan kuki sf_aff yang telah disahkan. */
+export type AffCookie = { code: string; ts: number; src: string | null }
 
 function readMap(): Record<string, AffEntry> {
   if (typeof window === 'undefined') return {}
@@ -54,13 +67,15 @@ export function captureAff(scopes: string[], code: string | null | undefined): A
   const m = readMap(); const now = Date.now()
   for (const k of Object.keys(m)) if (now - (m[k]?.ts || 0) > PRUNE_MS) delete m[k]
   const entry: AffEntry = { code: c, ts: now, click: null }
-  for (const s of scopes) m[s] = { ...entry }
+  // Kod sama diklik semula (refresh dalam 10 min → capture tak POST lagi): kekalkan id klik
+  // pelayan yang sedia ada supaya ia tak hilang; kod berbeza → id klik lama tak relevan.
+  for (const s of scopes) m[s] = { ...entry, click: m[s]?.code === c ? (m[s]?.click ?? null) : null }
   writeMap(m)
   return entry
 }
 
-/** Simpan id klik pelayan pada entri yang masih memegang kod yang sama. */
-export function setClickId(scopes: string[], code: string, clickId: string) {
+/** Simpan id klik pelayan pada entri yang masih memegang kod yang sama. id null/kosong = tiada apa. */
+export function setClickId(scopes: string[], code: string, clickId: string | null | undefined) {
   if (typeof window === 'undefined' || !clickId) return
   const m = readMap()
   for (const s of scopes) if (m[s]?.code === code) m[s] = { ...m[s], click: clickId }
@@ -77,6 +92,55 @@ export function readAff(slug: string): AffPayload | null {
 export function readLpAff(slug: string): AffPayload | null {
   const m = readMap()
   return toPayload(m[`lp:${slug}`]) ?? toPayload(m['*'])
+}
+
+// ── Kuki merentas subdomain (proxy.ts ↔ klien) ──────────────────────────────
+
+/** Bina nilai kuki `KOD.<ms>[.<src>]` — dipanggil proxy.ts. Aksara: [A-Z0-9a-z._-] sahaja. */
+export function buildAffCookieValue(code: string, ts: number, src?: string | null): string {
+  return src ? `${code}.${ts}.${src}` : `${code}.${ts}`
+}
+
+/** Urai nilai kuki; null jika bentuk tak sah. Tulen (tiada DOM) — boleh diuji di mana-mana. */
+export function parseAffCookie(value: string | null | undefined): AffCookie | null {
+  if (!value) return null
+  const [c, t, s] = String(value).split('.')
+  const code = normalizeAffCode(c)
+  const ts = Number(t)
+  if (!code || !Number.isFinite(ts) || ts <= 0) return null
+  return { code, ts, src: normalizeAffSource(s) }
+}
+
+/** Baca kuki sf_aff dari document.cookie (SSR-selamat → null). */
+export function readAffCookie(): AffCookie | null {
+  if (typeof document === 'undefined') return null
+  try {
+    const raw = document.cookie.split(';').map(s => s.trim()).find(s => s.startsWith(AFF_COOKIE + '='))
+    if (!raw) return null
+    return parseAffCookie(decodeURIComponent(raw.slice(AFF_COOKIE.length + 1)))
+  } catch { return null }
+}
+
+/**
+ * Salin kuki sf_aff (klik di hos lain) ke skop '*' localStorage origin ini — TANPA POST klik
+ * (klik asal dah direkod di hos asal; id klik = null → pelayan guna aff_at sebagai fallback).
+ * Ditulis hanya bila entri '*' tiada / basi (> 30 hari) / kuki ialah klik LEBIH BAHARU dengan
+ * kod berbeza (last-click menang merentas hos). Kod sama → entri sedia ada (mungkin ada id klik) kekal.
+ */
+export function adoptAffCookie(): AffEntry | null {
+  if (typeof window === 'undefined') return null
+  const ck = readAffCookie()
+  if (!ck) return null
+  const now = Date.now()
+  if (now - ck.ts > AFF_WINDOW_MS || ck.ts > now + 5 * 60_000) return null
+  const m = readMap()
+  const cur = m['*']
+  const curFresh = !!cur?.code && now - (cur.ts || 0) <= AFF_WINDOW_MS
+  if (curFresh && (cur.code === ck.code || cur.ts >= ck.ts)) return null
+  const entry: AffEntry = { code: ck.code, ts: ck.ts, click: null, src: ck.src }
+  m['*'] = entry
+  writeMap(m)
+  return entry
 }
 
 // ── Sumber klik (migration 188) ──────────────────────────────────────────────

@@ -22,7 +22,7 @@ export async function POST() {
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-    const link = `${process.env.NEXT_PUBLIC_APP_URL}/jadi-affiliate?token=${data.token}`
+    const link = `${process.env.NEXT_PUBLIC_APP_URL ?? 'https://shop.syababfresh.my'}/jadi-affiliate?token=${data.token}`
     return NextResponse.json({ token: data.token, link })
   } catch (err: any) {
     return NextResponse.json({ error: err?.message ?? 'Server error' }, { status: 500 })

@@ -1,6 +1,7 @@
 import { requireAdmin } from '@/lib/supabase/require-admin'
 import { sendWhatsApp } from '@/lib/murpati'
 import { NextResponse } from 'next/server'
+import { reverseAffiliateCommissionForRefund } from '@/lib/affiliate-refund'
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -52,13 +53,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     update.resolved_at = body.status === 'selesai' ? new Date().toISOString() : null
   }
 
+  const { data: prevRow } = await supabase!.from('refunds').select('status').eq('id', id).maybeSingle()
+  const prevStatus = prevRow?.status as string | undefined
+
   const { data: refund, error } = await supabase!
     .from('refunds')
     .update(update)
     .eq('id', id)
-    .select('id, order_id, payment_method, jumlah_refund, baucar_kod, customer_name, order_number, status')
+    .select('id, order_id, lp_order_id, payment_method, jumlah_refund, baucar_kod, customer_name, order_number, status')
     .single()
   if (error || !refund) return NextResponse.json({ error: error?.message ?? 'Gagal kemaskini.' }, { status: 500 })
+
+  // Komisen affiliate ikut item yang direfund (migration 191) — sekali sahaja per refund (affiliate_reversed_at + status sebelumnya).
+  if (body.status === 'selesai' && prevStatus !== 'selesai') {
+    await reverseAffiliateCommissionForRefund(supabase!, id).catch(() => {})
+  }
 
   // Baucar → jana kod promo sebenar bila SELESAI (sekali sahaja, atomic claim)
   if (body.status === 'selesai' && refund.payment_method === 'baucar') {

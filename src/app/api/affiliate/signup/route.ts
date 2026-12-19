@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { sendWhatsApp } from '@/lib/murpati'
 import { sendAffiliateJoinedEmail } from '@/lib/affiliate-email'
 import { AFFILIATE_TERMS_VERSION } from '@/lib/affiliate-terms'
+import { normalizePhone } from '@/lib/phone'
 
 // POST /api/affiliate/signup — daftar sendiri sebagai affiliate (keputusan pemilik 17 Dis 2026:
 // "bagi diorang je register sendiri" — tiada kelulusan admin). Pelanggan yang log masuk terus jadi
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
     const sb = createAdminClient()
     const { data: profile } = await sb
       .from('profiles')
-      .select('is_affiliate, full_name, referral_code, email')
+      .select('is_affiliate, full_name, referral_code, email, phone')
       .eq('id', user.id)
       .single()
     if (!profile) return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
@@ -45,6 +46,27 @@ export async function POST(request: Request) {
     }
 
     if (profile.is_affiliate) return NextResponse.json({ ok: true, already: true, code: profile.referral_code })
+
+    // Telefon WAJIB (17 Dis 2026): semakan beli-sendiri (lib/affiliate-stamp) membandingkan profiles.phone
+    // dengan telefon pembeli — profil tanpa telefon = lubang. Klien hantar `phone` bila profil kosong;
+    // dinormalkan (lib/phone: buang bukan-digit, 01… → 601…) dan mesti 601 + 8–9 digit. Disimpan DAHULU
+    // (lajur phone tidak dikunci migration 190) supaya is_affiliate tak pernah hidup tanpa telefon.
+    // Rentetan kosong dianggap tidak dihantar → jatuh ke semakan phone_required.
+    let phoneToSave: string | null = null
+    if (typeof body.phone === 'string' && body.phone.trim()) {
+      const n = normalizePhone(body.phone)
+      if (!/^601\d{8,9}$/.test(n)) {
+        return NextResponse.json({ error: 'Please enter a valid Malaysian mobile number', code: 'bad_phone' }, { status: 400 })
+      }
+      phoneToSave = n
+    }
+    if (!phoneToSave && normalizePhone(profile.phone).length < 9) {
+      return NextResponse.json({ error: 'A WhatsApp number is required to join', code: 'phone_required' }, { status: 400 })
+    }
+    if (phoneToSave) {
+      const { error: phoneErr } = await sb.from('profiles').update({ phone: phoneToSave }).eq('id', user.id)
+      if (phoneErr) return NextResponse.json({ error: phoneErr.message }, { status: 500 })
+    }
 
     const now = new Date().toISOString()
     let { error: upErr } = await sb.from('profiles')

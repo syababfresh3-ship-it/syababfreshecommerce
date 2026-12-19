@@ -6,7 +6,10 @@
 //   • commission is held N days after delivered+paid, credited by cron (affiliate_credit_due)
 //   • withdrawals follow the DB state machine (pending → approved/rejected/paid; approved → paid/rejected)
 //   • customers join themselves at /affiliate/join (no approval queue, no "make customer affiliate" list)
-// Migration 139 + 165 + 187 + 188.
+//   • stats & per-affiliate numbers come from RPC affiliate_admin_summary() (migration 191, all rows); when the
+//     RPC is unavailable (`summary === null`) the page falls back to the JS computation over the loaded sample
+//   • Remove sets profiles.affiliate_blocked_at (migration 190) → "Removed" view here can reactivate
+// Migration 139 + 165 + 187 + 188 + 190 + 191.
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -22,8 +25,20 @@ export type AdminAffProfile = {
 export type AdminAffWithdrawal = {
   id: string; affiliate_id: string; amount: number; bank_name: string; bank_account: string; account_name: string
   status: string; admin_note: string | null; requested_at: string; processed_at: string | null
+  // migration 190 audit trail — null when the columns do not exist yet
+  processed_by: string | null; paid_at: string | null; processed_by_name: string | null
   affiliate: { full_name: string | null; email: string | null; phone: string | null } | null
 }
+export type AdminAffRemoved = {
+  id: string; full_name: string | null; email: string | null; phone: string | null
+  referral_code: string | null; affiliate_balance: number; affiliate_blocked_at: string
+}
+// One row per affiliate from affiliate_admin_summary() — aggregates over ALL rows, not the loaded sample.
+export type AdminAffSummaryRow = {
+  orders: number; pending: number; credited: number; reversed: number
+  clicks30: number; wdPaid: number; wdOpen: number; lastOrderAt: string | null
+}
+export type AdminAffTotals = { pending: number; credited: number; wdPaid: number; wdOpen: number }
 export type AdminAffAttr = {
   id: string; affiliateId: string; affiliateName: string | null; affiliateEmail: string | null
   source: 'order' | 'lp_guest'; orderId: string; orderNumber: string | null; lpSlug: string | null
@@ -33,9 +48,14 @@ export type AdminAffAttr = {
 }
 export type AdminAffData = {
   profiles: AdminAffProfile[]
-  withdrawals: AdminAffWithdrawal[]
-  attributions: AdminAffAttr[]
-  clicks30ByAff: Record<string, number>
+  withdrawals: AdminAffWithdrawal[]          // latest 300
+  attributions: AdminAffAttr[]               // latest 1000
+  clicks30ByAff: Record<string, number>      // JS fallback only (empty when `summary` is present)
+  removed: AdminAffRemoved[]                 // is_affiliate=false AND affiliate_blocked_at not null
+  summary: Record<string, AdminAffSummaryRow> | null   // null = RPC unavailable → fallback to sample computation
+  totals: AdminAffTotals | null              // sums over `summary`; null with it
+  attributionsCapped: boolean                // attributions.length hit the 1000 cap
+  withdrawalsCapped: boolean                 // withdrawals.length hit the 300 cap
   settings: { holdDays: number; windowDays: number; minWithdraw: number; notifyWa: boolean; clawbackDays: number }
 }
 
@@ -56,9 +76,24 @@ const REASON: Record<string, string> = {
 }
 
 type Tab = 'affiliates' | 'commissions' | 'withdrawals' | 'settings'
+type AffView = 'active' | 'removed'
+type PerAff = { orders: number; credited: number; pending: number; clicks30: number }
+
+function affMatch(p: { full_name: string | null; email: string | null; phone: string | null; referral_code: string | null }, q: string): boolean {
+  return !q || (p.full_name ?? '').toLowerCase().includes(q) || (p.email ?? '').toLowerCase().includes(q)
+    || (p.phone ?? '').includes(q) || (p.referral_code ?? '').toLowerCase().includes(q)
+}
+
+// Shared CSV writer: RFC-4180 quoting, UTF-8 BOM so Excel opens it correctly.
+function downloadCsv(rows: (string | number)[][], filename: string) {
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')
+  const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' }))
+  const a = document.createElement('a'); a.href = url; a.download = filename; a.click()
+  URL.revokeObjectURL(url)
+}
 
 export function AffiliatesClient({ data }: { data: AdminAffData }) {
-  const { profiles, withdrawals, attributions, clicks30ByAff, settings } = data
+  const { profiles, withdrawals, attributions, clicks30ByAff, removed, summary, totals, attributionsCapped, withdrawalsCapped, settings } = data
   // router.refresh() selepas tindakan: data pelayan disegarkan, state tab kekal (dulu location.reload() → balik ke tab Affiliates).
   const router = useRouter()
   const [tab, setTab] = useState<Tab>('affiliates')
@@ -69,6 +104,7 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
   const [inviteCopied, setInviteCopied] = useState(false)
   const [generatingInvite, setGeneratingInvite] = useState(false)
   const [affiliateSearch, setAffiliateSearch] = useState('')
+  const [affView, setAffView] = useState<AffView>('active')
   const [commissionSearch, setCommissionSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'credited' | 'reversed'>('all')
   const [cfg, setCfg] = useState({
@@ -80,29 +116,40 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
 
   const affiliates    = useMemo(() => profiles.filter(p => p.is_affiliate), [profiles])
   const pendingWds    = useMemo(() => withdrawals.filter(w => w.status === 'pending' || w.status === 'approved'), [withdrawals])
-  const paidTotal     = useMemo(() => withdrawals.filter(w => w.status === 'paid').reduce((s, w) => s + Number(w.amount), 0), [withdrawals])
-  const pendingTotal  = useMemo(() => attributions.filter(a => a.status === 'pending').reduce((s, a) => s + a.amount, 0), [attributions])
-  const creditedTotal = useMemo(() => attributions.filter(a => a.status === 'credited').reduce((s, a) => s + a.amount, 0), [attributions])
+  // Stat cards: exact totals from the RPC when available, else the sample-based numbers as before.
+  const paidTotal     = useMemo(() => totals ? totals.wdPaid : withdrawals.filter(w => w.status === 'paid').reduce((s, w) => s + Number(w.amount), 0), [totals, withdrawals])
+  const pendingTotal  = useMemo(() => totals ? totals.pending : attributions.filter(a => a.status === 'pending').reduce((s, a) => s + a.amount, 0), [totals, attributions])
+  const creditedTotal = useMemo(() => totals ? totals.credited : attributions.filter(a => a.status === 'credited').reduce((s, a) => s + a.amount, 0), [totals, attributions])
+  const openWdCount   = totals ? totals.wdOpen : pendingWds.length
+  const sampleOnly    = summary === null && (attributionsCapped || withdrawalsCapped)
 
-  // Per-affiliate summary
+  // Per-affiliate numbers (Orders / Credited / Pending / Clicks 30d): RPC rows, else computed from the sample.
   const perAff = useMemo(() => {
-    const m: Record<string, { orders: Set<string>; credited: number; pending: number }> = {}
+    const m: Record<string, PerAff> = {}
+    if (summary) {
+      for (const [id, s] of Object.entries(summary)) m[id] = { orders: s.orders, credited: s.credited, pending: s.pending, clicks30: s.clicks30 }
+      return m
+    }
+    const orders: Record<string, Set<string>> = {}
     for (const a of attributions) {
-      const e = (m[a.affiliateId] ??= { orders: new Set(), credited: 0, pending: 0 })
-      if (a.status !== 'reversed') e.orders.add(`${a.source}:${a.orderId}`)
+      const e = (m[a.affiliateId] ??= { orders: 0, credited: 0, pending: 0, clicks30: 0 })
+      if (a.status !== 'reversed') (orders[a.affiliateId] ??= new Set()).add(`${a.source}:${a.orderId}`)
       if (a.status === 'credited') e.credited += a.amount
       if (a.status === 'pending') e.pending += a.amount
     }
+    for (const [id, set] of Object.entries(orders)) m[id].orders = set.size
+    for (const [id, n] of Object.entries(clicks30ByAff)) (m[id] ??= { orders: 0, credited: 0, pending: 0, clicks30: 0 }).clicks30 = n
     return m
-  }, [attributions])
+  }, [summary, attributions, clicks30ByAff])
 
   const filteredAffiliates = useMemo(() => {
     const q = affiliateSearch.trim().toLowerCase()
-    if (!q) return affiliates
-    return affiliates.filter(p =>
-      (p.full_name ?? '').toLowerCase().includes(q) || (p.email ?? '').toLowerCase().includes(q)
-      || (p.phone ?? '').includes(q) || (p.referral_code ?? '').toLowerCase().includes(q))
+    return q ? affiliates.filter(p => affMatch(p, q)) : affiliates
   }, [affiliates, affiliateSearch])
+  const filteredRemoved = useMemo(() => {
+    const q = affiliateSearch.trim().toLowerCase()
+    return q ? removed.filter(p => affMatch(p, q)) : removed
+  }, [removed, affiliateSearch])
 
   const filteredCommissions = useMemo(() => {
     const q = commissionSearch.trim().toLowerCase()
@@ -113,18 +160,25 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
   }, [attributions, commissionSearch, statusFilter])
 
   function exportCsv() {
-    const rows = [
+    downloadCsv([
       ['Date', 'Affiliate', 'Email', 'Order', 'Source', 'Product', 'Net sales (RM)', 'Rate (%)', 'Commission (RM)', 'Status', 'Credit after'],
       ...filteredCommissions.map(a => [
         dt(a.createdAt), a.affiliateName ?? '', a.affiliateEmail ?? '', a.orderNumber ?? a.orderId,
         a.lpSlug ? `Promo ${a.lpSlug}` : a.source === 'lp_guest' ? 'Guest' : 'Store',
         a.productName, a.net.toFixed(2), (a.rate * 100).toFixed(1), a.amount.toFixed(2), ATTR_STATUS[a.status], dt(a.creditAfter),
       ]),
-    ]
-    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')
-    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' }))
-    const a = document.createElement('a'); a.href = url; a.download = `affiliate-commissions-${new Date().toISOString().slice(0, 10)}.csv`; a.click()
-    URL.revokeObjectURL(url)
+    ], `affiliate-commissions-${new Date().toISOString().slice(0, 10)}.csv`)
+  }
+  function exportWithdrawalsCsv() {
+    downloadCsv([
+      ['requested_at', 'affiliate', 'email', 'phone', 'amount', 'bank_name', 'bank_account', 'account_name', 'status', 'processed_at', 'paid_at', 'processed_by', 'admin_note'],
+      ...withdrawals.map(w => [
+        dt(w.requested_at, true), w.affiliate?.full_name ?? '', w.affiliate?.email ?? '', w.affiliate?.phone ?? '',
+        Number(w.amount).toFixed(2), w.bank_name, w.bank_account, w.account_name, WD_STATUS[w.status] ?? w.status,
+        w.processed_at ? dt(w.processed_at, true) : '', w.paid_at ? dt(w.paid_at, true) : '',
+        w.processed_by_name ?? w.processed_by ?? '', w.admin_note ?? '',
+      ]),
+    ], `affiliate-withdrawals-${new Date().toISOString().slice(0, 10)}.csv`)
   }
 
   async function generateInvite() {
@@ -148,6 +202,15 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
     setLoading(null)
     if (!res.ok) { toast.error(j.error ?? 'Failed'); return }
     toast.success('Removed'); router.refresh()
+  }
+  // Same endpoint as Remove, with is_affiliate: true → clears affiliate_blocked_at; held pending commission resumes crediting.
+  async function reactivateAffiliate(id: string) {
+    setLoading(id)
+    const res = await fetch(`/api/admin/affiliates/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ is_affiliate: true }) })
+    const j = await res.json().catch(() => ({}))
+    setLoading(null)
+    if (!res.ok) { toast.error(j.error ?? 'Failed'); return }
+    toast.success('Reactivated'); router.refresh()
   }
   async function updateWithdrawal(id: string, status: 'approved' | 'rejected' | 'paid') {
     if (status === 'paid' && !window.confirm('Confirm the transfer has been made to the affiliate\'s bank account?')) return
@@ -182,7 +245,7 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
   const tabs: { k: Tab; label: string; n?: number }[] = [
     { k: 'affiliates',  label: 'Affiliates',  n: affiliates.length },
     { k: 'commissions', label: 'Commissions', n: attributions.length || undefined },
-    { k: 'withdrawals', label: 'Withdrawals', n: pendingWds.length || undefined },
+    { k: 'withdrawals', label: 'Withdrawals', n: openWdCount || undefined },
     { k: 'settings',    label: 'Settings' },
   ]
 
@@ -197,8 +260,11 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
         <Stat icon={Users}            label="Active affiliates"    value={String(affiliates.length)} />
         <Stat icon={Hourglass}        label="Commission pending"   value={rm(pendingTotal)} />
         <Stat icon={ShieldCheck}      label="Commission credited"  value={rm(creditedTotal)} />
-        <Stat icon={CircleDollarSign} label="Withdrawals paid"     value={rm(paidTotal)} sub={pendingWds.length ? `${pendingWds.length} awaiting action` : undefined} />
+        <Stat icon={CircleDollarSign} label="Withdrawals paid"     value={rm(paidTotal)} sub={openWdCount ? `${openWdCount} awaiting action` : undefined} />
       </div>
+      {sampleOnly && (
+        <p className="-mt-3 mb-5 text-[11px] text-gray-500">Totals are computed from the latest {attributions.length} commissions and {withdrawals.length} withdrawals only (summary RPC unavailable).</p>
+      )}
 
       <div className="flex gap-1 mb-4 bg-gray-100 p-1 rounded-xl w-fit flex-wrap">
         {tabs.map(t => (
@@ -232,16 +298,68 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
           </div>
 
           <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
-            <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-3">
-              <h2 className="text-sm font-semibold text-gray-900">Active affiliates</h2>
-              <span className="text-xs text-gray-400 tabular-nums">{affiliates.length}</span>
+            <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-3 flex-wrap">
+              <div className="flex gap-1 bg-gray-100 p-1 rounded-lg">
+                {([['active', 'Active', affiliates.length], ['removed', 'Removed', removed.length]] as const).map(([k, l, n]) => (
+                  <button key={k} onClick={() => setAffView(k)}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md ${affView === k ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
+                    {l} <span className="tabular-nums font-normal text-gray-400">({n})</span>
+                  </button>
+                ))}
+              </div>
               <div className="ml-auto relative">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
                 <input value={affiliateSearch} onChange={e => setAffiliateSearch(e.target.value)} placeholder="Name, email, phone, code"
                   className="pl-7 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-300 w-56" />
               </div>
             </div>
-            {filteredAffiliates.length === 0 ? (
+            {affView === 'removed' ? (
+              filteredRemoved.length === 0 ? (
+                <p className="px-5 py-8 text-sm text-gray-500 text-center">{affiliateSearch ? 'No matches' : 'No removed affiliates'}</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm min-w-[760px]">
+                    <thead>
+                      <tr className="border-b border-gray-100 text-[11px] text-gray-500">
+                        <th className="px-5 py-2.5 text-left font-medium">Name</th>
+                        <th className="px-3 py-2.5 text-left font-medium">Code</th>
+                        <th className="px-3 py-2.5 text-left font-medium">Removed</th>
+                        <th className="px-3 py-2.5 text-right font-medium">Orders</th>
+                        <th className="px-3 py-2.5 text-right font-medium">Credited</th>
+                        <th className="px-3 py-2.5 text-right font-medium">Pending</th>
+                        <th className="px-3 py-2.5 text-right font-medium">Balance</th>
+                        <th className="px-5 py-2.5 text-right font-medium"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {filteredRemoved.map(r => {
+                        const s = perAff[r.id]
+                        return (
+                          <tr key={r.id} className="hover:bg-gray-50/60">
+                            <td className="px-5 py-3">
+                              <div className="font-semibold text-gray-700">{r.full_name ?? '—'}</div>
+                              <div className="text-xs text-gray-500">{r.email}{r.phone ? ` · ${r.phone}` : ''}</div>
+                            </td>
+                            <td className="px-3 py-3"><span className="font-mono text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-md px-1.5 py-0.5">{r.referral_code ?? '—'}</span></td>
+                            <td className="px-3 py-3 text-gray-500 whitespace-nowrap">{dt(r.affiliate_blocked_at)}</td>
+                            <td className="px-3 py-3 text-right tabular-nums text-gray-700">{s?.orders ?? 0}</td>
+                            <td className="px-3 py-3 text-right tabular-nums text-gray-900">{rm(s?.credited ?? 0)}</td>
+                            <td className="px-3 py-3 text-right tabular-nums text-gray-500">{rm(s?.pending ?? 0)}{(s?.pending ?? 0) > 0 && <span className="block text-[10px] text-gray-400">held while removed</span>}</td>
+                            <td className={`px-3 py-3 text-right tabular-nums font-semibold ${r.affiliate_balance < 0 ? 'text-red-700' : 'text-gray-900'}`}>{rm(r.affiliate_balance)}</td>
+                            <td className="px-5 py-3 text-right">
+                              <button onClick={() => reactivateAffiliate(r.id)} disabled={loading === r.id}
+                                className="text-xs font-semibold text-white bg-gray-900 rounded-lg px-2.5 py-1 hover:bg-gray-800 disabled:opacity-40">
+                                {loading === r.id ? '…' : 'Reactivate'}
+                              </button>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            ) : filteredAffiliates.length === 0 ? (
               <p className="px-5 py-8 text-sm text-gray-500 text-center">{affiliateSearch ? 'No matches' : 'No affiliates yet'}</p>
             ) : (
               <div className="overflow-x-auto">
@@ -270,8 +388,8 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
                           </td>
                           <td className="px-3 py-3"><span className="font-mono text-xs text-gray-900 bg-gray-100 border border-gray-200 rounded-md px-1.5 py-0.5">{a.referral_code ?? '—'}</span></td>
                           <td className="px-3 py-3 text-gray-500 whitespace-nowrap">{dt(a.created_at)}</td>
-                          <td className="px-3 py-3 text-right tabular-nums text-gray-700">{clicks30ByAff[a.id] ?? 0}</td>
-                          <td className="px-3 py-3 text-right tabular-nums text-gray-700">{s?.orders.size ?? 0}</td>
+                          <td className="px-3 py-3 text-right tabular-nums text-gray-700">{s?.clicks30 ?? 0}</td>
+                          <td className="px-3 py-3 text-right tabular-nums text-gray-700">{s?.orders ?? 0}</td>
                           <td className="px-3 py-3 text-right tabular-nums text-gray-900">{rm(s?.credited ?? 0)}</td>
                           <td className="px-3 py-3 text-right tabular-nums text-gray-500">{rm(s?.pending ?? 0)}</td>
                           <td className={`px-3 py-3 text-right tabular-nums font-semibold ${Number(a.affiliate_balance) < 0 ? 'text-red-700' : 'text-gray-900'}`}>{rm(Number(a.affiliate_balance))}{Number(a.affiliate_balance) < 0 && <span className="block text-[10px] font-normal text-red-700">owed · refund after payout</span>}</td>
@@ -302,6 +420,7 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
                   className={`px-2.5 py-1 text-xs font-semibold rounded-md ${statusFilter === k ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}>{l}</button>
               ))}
             </div>
+            {attributionsCapped && <span className="text-xs text-gray-400">Showing latest {attributions.length}</span>}
             <div className="ml-auto flex items-center gap-2">
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
@@ -367,6 +486,15 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
       {/* ── WITHDRAWALS ── */}
       {tab === 'withdrawals' && (
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+          <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-3 flex-wrap">
+            <h2 className="text-sm font-semibold text-gray-900">Withdrawal requests</h2>
+            <span className="text-xs text-gray-400 tabular-nums">{withdrawals.length}</span>
+            {withdrawalsCapped && <span className="text-xs text-gray-400">Showing latest {withdrawals.length}</span>}
+            <button onClick={exportWithdrawalsCsv} disabled={withdrawals.length === 0}
+              className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-gray-600 border border-gray-200 px-2.5 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-40">
+              <Download className="h-3.5 w-3.5" /> Download CSV
+            </button>
+          </div>
           {withdrawals.length === 0 ? (
             <p className="px-5 py-12 text-sm text-gray-500 text-center">No withdrawal requests</p>
           ) : (
@@ -387,6 +515,8 @@ export function AffiliatesClient({ data }: { data: AdminAffData }) {
                       <div className="text-right shrink-0">
                         <div className="text-base font-bold tabular-nums text-gray-900">{rm(Number(w.amount))}</div>
                         <div className="text-[11px] text-gray-500">{dt(w.requested_at)}{w.processed_at ? ` → ${dt(w.processed_at)}` : ''}</div>
+                        {w.processed_by_name && <div className="text-[11px] text-gray-500">Processed by {w.processed_by_name}{w.processed_at ? ` · ${dt(w.processed_at, true)}` : ''}</div>}
+                        {w.paid_at && <div className="text-[11px] text-gray-900">Paid {dt(w.paid_at, true)}</div>}
                       </div>
                       <button onClick={() => { setExpandedWd(open ? null : w.id); setAdminNote('') }} className="text-gray-400 hover:text-gray-700">
                         {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}

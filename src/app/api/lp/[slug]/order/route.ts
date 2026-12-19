@@ -363,6 +363,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   // select('*') sengaja — kolum Sprint 3H mungkin belum wujud (migration 131).
   let promoCodeId: string | null = null
   let discount = 0
+  let promoGoodsDiscount = 0   // bahagian diskaun promo pada BARANG sahaja (free_shipping → 0) — asas komisen affiliate
   if (promo_code && typeof promo_code === 'string') {
     const code = promo_code.trim().toUpperCase()
     const { data: promo } = await supabase
@@ -386,6 +387,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     if (!verdict.ok) return NextResponse.json({ error: verdict.error }, { status: 400 })
 
     discount = verdict.discount
+    promoGoodsDiscount = verdict.freeShipping ? 0 : verdict.discount
     promoCodeId = promo!.id
   }
 
@@ -510,7 +512,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
         aff_code: aff.code, aff_at: typeof aff.at === 'number' ? aff.at : null, aff_click: typeof aff.click === 'string' ? aff.click : null,
       })),
       userId,
-      { buyerPhone: phone, buyerEmail: customerEmail, orderNumber: order.order_number ?? null, lpSlug: slug, grossSubtotal: subtotal, discount: Number(discount || 0) + Number(pointsDiscount || 0) },
+      // Asas komisen: diskaun BARANG sahaja (promo hantar-percuma → 0) + flash + mata, dihadkan pada subtotal
+      // (mata boleh offset kos penghantaran juga, jadi jumlahnya boleh melebihi nilai barang). Jumlah order tidak berubah.
+      { buyerPhone: phone, buyerEmail: customerEmail, orderNumber: order.order_number ?? null, lpSlug: slug, grossSubtotal: subtotal, discount: Math.min(Number(promoGoodsDiscount || 0) + Number(flashDiscount || 0) + Number(pointsDiscount || 0), subtotal) },
     )
   }
 

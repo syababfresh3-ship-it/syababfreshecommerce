@@ -251,6 +251,7 @@ export async function POST(request: Request) {
   // mungkin belum wujud sebelum migration 131 dijalankan.
   let appliedPromo: { id: string; code: string; type: string; value: number } | null = null
   let promoDiscount = 0
+  let promoGoodsDiscount = 0   // bahagian diskaun promo pada BARANG sahaja (free_shipping → 0) — asas komisen affiliate
 
   if (promo_code && typeof promo_code === 'string') {
     const code = promo_code.trim().toUpperCase()
@@ -288,6 +289,7 @@ export async function POST(request: Request) {
 
     appliedPromo = { id: promo!.id, code: promo!.code, type: promo!.type, value: Number(promo!.value) }
     promoDiscount = verdict.discount
+    promoGoodsDiscount = verdict.freeShipping ? 0 : verdict.discount
   }
 
   // ── Points ────────────────────────────────────────────────────────
@@ -368,7 +370,9 @@ export async function POST(request: Request) {
       buyerEmail: user.email ?? null,
       orderNumber: order.order_number ?? null,
       grossSubtotal: subtotal,
-      discount: Number(promoDiscount || 0) + Number(pointsDiscount || 0),
+      // Diskaun BARANG sahaja: promo hantar-percuma = diskaun kos penghantaran (bukan barang) → 0; + mata,
+      // dihadkan pada subtotal (mata boleh offset penghantaran juga). Jumlah order tidak berubah.
+      discount: Math.min(Number(promoGoodsDiscount || 0) + Number(pointsDiscount || 0), subtotal),
     })
   }
 

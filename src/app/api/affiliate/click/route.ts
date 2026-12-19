@@ -10,9 +10,20 @@ import { normalizeAffCode, normalizeAffSource } from '@/lib/affiliate-attributio
 // 30 hari ikut masa klik DI SINI (bukan localStorage). Juga asas kiraan klik & kadar
 // tukaran di dashboard affiliate. Best-effort: ralat → { ok:false } senyap, tak sekat page.
 // Migration 165; + sumber klik (src / hos perujuk / peranti) migration 188.
+//
+// Pengerasan (19 Dis 2026):
+//  • Skop disahkan terhadap DB — 'lp:<slug>' mesti wujud di landing_pages, <slug> produk mesti
+//    wujud di products; selain itu disimpan sebagai '*' (jangan simpan rentetan sewenang-wenang).
+//  • Had banjir per (affiliate, ip_hash): > 20 baris dalam 60 min → tiada insert, pulangkan id
+//    terkini + capped:true (klien tetap dapat id klik). Nyahganda skop-sama 10 min dikekalkan.
+//  • Kod tak dikenali / tak aktif → 200 { ok:true, id:null } (bukan 404) supaya respons tak
+//    membezakan kod sah vs tak sah (enumerasi); klien simpan entri tanpa id klik.
 
 const SCOPE_RE = /^(\*|lp:[a-z0-9-]{1,100}|[a-z0-9-]{1,100})$/
 const HOST_RE = /^[a-z0-9.-]{1,100}$/
+const DEDUPE_MS = 10 * 60_000        // skop sama + IP sama → id klik sedia ada
+const FLOOD_WINDOW_MS = 60 * 60_000  // tetingkap had banjir per (affiliate, IP)
+const FLOOD_CAP = 20                 // > 20 baris dalam tetingkap → jangan insert lagi
 
 export async function POST(request: Request) {
   const ip = safeClientIp(request)
@@ -22,7 +33,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}))
   const code = normalizeAffCode(body?.code)
   if (!code) return NextResponse.json({ ok: false, error: 'Kod tidak sah' }, { status: 400 })
-  const scope: string = typeof body?.scope === 'string' && SCOPE_RE.test(body.scope) ? body.scope : '*'
+  let scope: string = typeof body?.scope === 'string' && SCOPE_RE.test(body.scope) ? body.scope : '*'
   const path: string | null = typeof body?.path === 'string' ? body.path.slice(0, 200) : null
 
   // Sumber klik (migration 188): saluran ?src= + hos perujuk (bukan hos kita sendiri) + peranti.
@@ -43,15 +54,21 @@ export async function POST(request: Request) {
     .eq('referral_code', code)
     .eq('is_affiliate', true)
     .maybeSingle()
-  if (!aff) return NextResponse.json({ ok: false, error: 'Kod tidak aktif' }, { status: 404 })
+  // Sama bentuk dengan kejayaan (200, ok:true) — hanya id null. Tiada klik direkod.
+  if (!aff) return NextResponse.json({ ok: true, id: null })
 
+  // Sahkan skop terhadap DB. Toleran: ralat pertanyaan dianggap "tak jumpa" → '*' (klik tak hilang).
   let product_id: string | null = null
   let lp_slug: string | null = null
   if (scope.startsWith('lp:')) {
-    lp_slug = scope.slice(3)
+    const slug = scope.slice(3)
+    const { data: lp, error } = await sb.from('landing_pages').select('id').eq('slug', slug).maybeSingle()
+    if (!error && lp?.id) lp_slug = slug
+    else scope = '*'
   } else if (scope !== '*') {
-    const { data: p } = await sb.from('products').select('id').eq('slug', scope).maybeSingle()
-    product_id = p?.id ?? null
+    const { data: p, error } = await sb.from('products').select('id').eq('slug', scope).maybeSingle()
+    if (!error && p?.id) product_id = p.id
+    else scope = '*'
   }
 
   // Hash IP (bukan IP mentah) — cukup untuk nyahgandakan refresh, tak simpan data peribadi.
@@ -60,18 +77,23 @@ export async function POST(request: Request) {
     : null
 
   if (ip_hash) {
-    const since = new Date(Date.now() - 10 * 60_000).toISOString()
-    const { data: dup } = await sb
+    // Satu bacaan untuk dua pengawal (jimat IO DB): baris (affiliate, IP) 60 min terkini, had CAP+1.
+    //  (a) nyahganda: baris skop sama dalam 10 min → pulangkan id itu (refresh tak digandakan)
+    //  (b) had banjir: > CAP baris dalam 60 min → jangan insert, pulangkan id terkini + capped
+    // Bila ≤ CAP baris dipulangkan, itu SEMUA baris tetingkap → semakan (a) lengkap.
+    const now = Date.now()
+    const { data: recent } = await sb
       .from('affiliate_clicks')
-      .select('id')
+      .select('id, scope, created_at')
       .eq('affiliate_id', aff.id)
       .eq('ip_hash', ip_hash)
-      .eq('scope', scope)
-      .gte('created_at', since)
+      .gte('created_at', new Date(now - FLOOD_WINDOW_MS).toISOString())
       .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
+      .limit(FLOOD_CAP + 1)
+    const rows = recent ?? []
+    const dup = rows.find(r => r.scope === scope && new Date(r.created_at).getTime() >= now - DEDUPE_MS)
     if (dup?.id) return NextResponse.json({ ok: true, id: dup.id, dedupe: true })
+    if (rows.length > FLOOD_CAP && rows[0]?.id) return NextResponse.json({ ok: true, id: rows[0].id, capped: true })
   }
 
   const base = { affiliate_id: aff.id, code, scope, path, product_id, lp_slug, ip_hash, user_agent }

@@ -13,10 +13,13 @@ import { AffiliateDashboard, type AffDashboardData, type AffAttrRow, type AffWit
 // Dashboard affiliate — model produk-link (migration 139) + klik/tahan/RPC (migration 165).
 // Semua kiraan di sini (service role, RLS dipintas dengan sengaja — data ditapis ikut user.id).
 // Tahan ralat: jadual/lajur migration 165 belum ada → senarai kosong, page tetap buka.
+// Jumlah (baki, statistik 30 hari, bulan, per produk, sumber klik) dari RPC agregat SQL (migration 191) —
+// bukan sampel 300 baris / 5000 klik. RPC gagal (migration belum jalan) → kiraan JS lama atas sampel penuh.
 
 const DAY = 86_400_000
 const num = (v: unknown) => Number(v) || 0
-const sum = (rows: { amount: number }[]) => Math.round(rows.reduce((s, r) => s + r.amount, 0) * 100) / 100
+const round2 = (n: number) => Math.round(n * 100) / 100
+const sum = (rows: { amount: number }[]) => round2(rows.reduce((s, r) => s + r.amount, 0))
 
 // Awal bulan Malaysia (UTC+8) dalam ms epoch — konsisten di pelayan (UTC) & pelayar.
 function klMonthStart(offsetMonths = 0): number {
@@ -39,7 +42,13 @@ async function getAffiliateData(): Promise<Loaded> {
   const now = Date.now()
   const since90 = new Date(now - 90 * DAY).toISOString()
 
-  const [profileRes, settings, attrRes, wdRes, prodRes, lpRes, clickRes] = await Promise.all([
+  // Klik: 20 terkini sahaja untuk senarai "Recent clicks" bila RPC 191 berjaya; sampel 5000 hanya untuk kiraan JS lama.
+  const CLICK_COLS = 'id, scope, product_id, lp_slug, created_at, source, referrer, device'
+  const CLICK_COLS_LEGACY = 'id, scope, product_id, lp_slug, created_at'   // sebelum migration 188
+  const clicksQ = (cols: string, limit: number) =>
+    db.from('affiliate_clicks').select(cols).eq('affiliate_id', user.id).gte('created_at', since90).order('created_at', { ascending: false }).limit(limit)
+
+  const [profileRes, settings, attrRes, wdRes, prodRes, lpRes, clickRes, lpClickRes, sumRes, prodAggRes, srcRes] = await Promise.all([
     db.from('profiles').select('full_name, is_affiliate, affiliate_balance, referral_code').eq('id', user.id).single(),
     getAppSettings(),
     db.from('affiliate_attributions').select('*, product:products(name, slug)').eq('affiliate_id', user.id).order('created_at', { ascending: false }).limit(300),
@@ -47,11 +56,26 @@ async function getAffiliateData(): Promise<Loaded> {
     // + stok (varian aktif / view product_stock) supaya affiliate tahu produk mana habis — peraturan sama dengan kad kedai (isSoldOut).
     db.from('products').select('id, slug, name, affiliate_pct, image_url, price, product_variants(price, is_active, stock), product_stock(available_stock)').gt('affiliate_pct', 0).eq('is_active', true).eq('show_in_storefront', true).order('name'),
     db.from('landing_pages').select('slug, title, host').eq('is_active', true).order('updated_at', { ascending: false }).limit(40),
-    db.from('affiliate_clicks').select('id, scope, product_id, lp_slug, created_at, source, referrer, device').eq('affiliate_id', user.id).gte('created_at', since90).order('created_at', { ascending: false }).limit(5000),
+    clicksQ(CLICK_COLS, 20),
+    // Klik LP 90 hari (lajur slug sahaja) — tiada RPC per-LP; sampel kecil ini ganti sampel 5000 penuh untuk jadual promo page.
+    db.from('affiliate_clicks').select('lp_slug').eq('affiliate_id', user.id).gte('created_at', since90).not('lp_slug', 'is', null).limit(5000),
+    // Agregat SQL (migration 191) — setiap satu tahan ralat; gagal → kiraan JS di bawah.
+    db.rpc('affiliate_my_summary', { p_affiliate: user.id }),
+    db.rpc('affiliate_my_products', { p_affiliate: user.id }),
+    db.rpc('affiliate_my_sources', { p_affiliate: user.id, p_days: 30 }),
   ])
+
+  type SummaryRow = { pending: unknown; credited: unknown; this_month: unknown; last_month: unknown; orders_30: unknown; clicks_30: unknown; clicks_90: unknown; wd_paid: unknown }
+  type ProdAggRow = { product_id: string; clicks: unknown; orders: unknown; credited: unknown; pending: unknown }
+  type SourceRow = { source: string; n: unknown }
+  const summary: SummaryRow | null = sumRes.error ? null : ((Array.isArray(sumRes.data) ? sumRes.data[0] : sumRes.data) as SummaryRow | undefined) ?? null
+  const prodAgg: ProdAggRow[] | null = prodAggRes.error ? null : ((prodAggRes.data ?? []) as ProdAggRow[])
+  const srcAgg: SourceRow[] | null = srcRes.error ? null : ((srcRes.data ?? []) as SourceRow[])
+  // Mana-mana RPC gagal → kiraan JS perlukan sampel 5000 klik (laluan lama, kekal sehingga migration 191 dijalankan).
+  const rpcOk = summary !== null && prodAgg !== null && srcAgg !== null
   // Lajur sumber klik (migration 188) belum ada → baca semula tanpa lajur itu supaya statistik klik tak hilang.
-  const clickRows = clickRes.error
-    ? (await db.from('affiliate_clicks').select('id, scope, product_id, lp_slug, created_at').eq('affiliate_id', user.id).gte('created_at', since90).order('created_at', { ascending: false }).limit(5000)).data
+  const clickRows = (clickRes.error || !rpcOk)
+    ? (await clicksQ(clickRes.error ? CLICK_COLS_LEGACY : CLICK_COLS, rpcOk ? 20 : 5000)).data
     : clickRes.data
 
   const profile = profileRes.data
@@ -87,16 +111,18 @@ async function getAffiliateData(): Promise<Loaded> {
   const tOf = (iso: string | null) => (iso ? new Date(iso).getTime() : 0)
 
   type ClickRow = { id: string; scope: string | null; product_id: string | null; lp_slug: string | null; created_at: string; source?: string | null; referrer?: string | null; device?: string | null }
-  const clicks = (clickRows ?? []) as ClickRow[]
+  const clicks = (clickRows ?? []) as unknown as ClickRow[]
   const since30ms = now - 30 * DAY
   const distinctOrders = (rows: AffAttrRow[]) => new Set(rows.map(a => orderKey.get(a.id) ?? a.id)).size
 
   const withdrawals = (wdRes.data ?? []) as AffWithdrawal[]
 
+  const aggById = new Map((prodAgg ?? []).map(r => [r.product_id, r]))
   type ProdRow = { id: string; slug: string; name: string; affiliate_pct: unknown; image_url: string | null; price: unknown
     product_variants?: { price: number; is_active?: boolean; stock?: number | null }[] | null; product_stock?: { available_stock: number | null }[] | null }
   const products = ((prodRes.data ?? []) as unknown as ProdRow[]).map(p => {
     const mine = live.filter(a => a.productId === p.id)
+    const agg = aggById.get(p.id)
     const variants = (p.product_variants ?? []).filter(v => v.is_active !== false)
     const stockQty = variants.length
       ? variants.reduce((s, v) => s + Number(v.stock ?? 0), 0)
@@ -104,22 +130,27 @@ async function getAffiliateData(): Promise<Loaded> {
     // Harga: produk bervarian → harga varian aktif terendah + penanda "from" (dulu harga asas, cth RM15
     // walhal varian 24 botol RM259 — nota komisen di tab Links mengelirukan; cubaan 17 Dis 2026).
     const vPrices = variants.map(v => Number(v.price)).filter(n => n > 0)
+    const inStock = !isSoldOut({ price: num(p.price), product_variants: p.product_variants ?? undefined, product_stock: p.product_stock ?? undefined })
     return {
       slug: p.slug, name: p.name, pct: num(p.affiliate_pct), imageUrl: p.image_url ?? null,
       price: vPrices.length ? Math.min(...vPrices) : num(p.price),
       priceFrom: vPrices.length > 1 && Math.min(...vPrices) !== Math.max(...vPrices),
-      clicks: clicks.filter(c => c.product_id === p.id || c.scope === p.slug).length,
-      orders: distinctOrders(mine),
-      amount: sum(mine),
-      inStock: !isSoldOut({ price: num(p.price), product_variants: p.product_variants ?? undefined, product_stock: p.product_stock ?? undefined }),
-      stockQty,
+      // RPC 191: klik/pesanan/komisen (credited + pending) per produk dari SQL; produk tanpa aktiviti → 0 seperti dulu.
+      clicks: prodAgg ? num(agg?.clicks) : clicks.filter(c => c.product_id === p.id || c.scope === p.slug).length,
+      orders: prodAgg ? num(agg?.orders) : distinctOrders(mine),
+      amount: prodAgg ? round2(num(agg?.credited) + num(agg?.pending)) : sum(mine),
+      inStock,
+      // Kuantiti stok dalaman TIDAK dihantar ke pelayar — hanya boolean (≤5 = rendah).
+      lowStock: inStock && stockQty != null && stockQty <= 5,
     }
   })
+  // Klik LP: sampel slug-sahaja (RPC berjaya) atau sampel penuh (laluan lama).
+  const lpClickRows = (rpcOk && !lpClickRes.error ? (lpClickRes.data ?? []) : clicks) as { lp_slug: string | null }[]
   const lps = (lpRes.data ?? []).map(l => {
     const mine = live.filter(a => a.lpSlug === l.slug)
     return {
       slug: l.slug as string, title: (l.title as string) || l.slug, url: lpPublicUrl(l.slug, l.host),
-      clicks: clicks.filter(c => c.lp_slug === l.slug).length,
+      clicks: lpClickRows.filter(c => c.lp_slug === l.slug).length,
       orders: distinctOrders(mine),
       amount: sum(mine),
     }
@@ -133,10 +164,15 @@ async function getAffiliateData(): Promise<Loaded> {
     : c.product_id ? (prodNameById.get(c.product_id) ?? c.scope ?? 'Product')
     : c.scope && c.scope !== '*' ? c.scope : 'Store'
   const srcCounts = new Map<string, number>()
-  for (const c of clicks) {
-    if (tOf(c.created_at) < since30ms) continue
-    const k = inferClickSource(c.source, c.referrer)
-    srcCounts.set(k, (srcCounts.get(k) ?? 0) + 1)
+  if (srcAgg) {
+    // RPC 191: coalesce(source, 'direct') ikut SQL — tiada tekaan dari hos perujuk.
+    for (const r of srcAgg) srcCounts.set(r.source, num(r.n))
+  } else {
+    for (const c of clicks) {
+      if (tOf(c.created_at) < since30ms) continue
+      const k = inferClickSource(c.source, c.referrer)
+      srcCounts.set(k, (srcCounts.get(k) ?? 0) + 1)
+    }
   }
   const sources30 = [...srcCounts].map(([key, count]) => ({ key, label: affSourceLabel(key), count })).sort((a, b) => b.count - a.count)
   const recentClicks = clicks.slice(0, 20).map(c => ({
@@ -154,13 +190,14 @@ async function getAffiliateData(): Promise<Loaded> {
       windowDays: intSetting(settings, 'affiliate_window_days', 30, 1, 365),
       minWithdraw: Math.max(1, Number(settings['affiliate_min_withdraw'] ?? 10) || 10),
       clawbackDays: intSetting(settings, 'affiliate_clawback_days', 30, 0, 365),   // 0 = no limit (migration 189)
-      pendingTotal: sum(attributions.filter(a => a.status === 'pending')),
-      creditedTotal: sum(credited),
-      withdrawnPaid: Math.round(withdrawals.filter(w => w.status === 'paid').reduce((s, w) => s + num(w.amount), 0) * 100) / 100,
-      thisMonth: sum(credited.filter(a => tOf(a.creditedAt) >= thisStart)),
-      lastMonth: sum(credited.filter(a => tOf(a.creditedAt) >= lastStart && tOf(a.creditedAt) < thisStart)),
-      clicks30: clicks.filter(c => tOf(c.created_at) >= since30ms).length,
-      orders30: distinctOrders(live.filter(a => tOf(a.createdAt) >= since30ms)),
+      // Jumlah dari RPC 191 (semua baris) — fallback JS atas sampel 300/5000 bila RPC gagal.
+      pendingTotal: summary ? round2(num(summary.pending)) : sum(attributions.filter(a => a.status === 'pending')),
+      creditedTotal: summary ? round2(num(summary.credited)) : sum(credited),
+      withdrawnPaid: summary ? round2(num(summary.wd_paid)) : round2(withdrawals.filter(w => w.status === 'paid').reduce((s, w) => s + num(w.amount), 0)),
+      thisMonth: summary ? round2(num(summary.this_month)) : sum(credited.filter(a => tOf(a.creditedAt) >= thisStart)),
+      lastMonth: summary ? round2(num(summary.last_month)) : sum(credited.filter(a => tOf(a.creditedAt) >= lastStart && tOf(a.creditedAt) < thisStart)),
+      clicks30: summary ? num(summary.clicks_30) : clicks.filter(c => tOf(c.created_at) >= since30ms).length,
+      orders30: summary ? num(summary.orders_30) : distinctOrders(live.filter(a => tOf(a.createdAt) >= since30ms)),
       hasPendingWithdrawal: withdrawals.some(w => w.status === 'pending' || w.status === 'approved'),
       attributions,
       withdrawals,

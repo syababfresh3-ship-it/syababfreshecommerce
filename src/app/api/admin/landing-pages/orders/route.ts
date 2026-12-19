@@ -77,6 +77,10 @@ export async function PATCH(request: Request) {
         updated_at: new Date().toISOString(),
       }).eq('id', id)
       if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      // Komisen affiliate pending pesanan yang ditolak → reversed serta-merta (selaras dengan reject storefront
+      // di admin/orders/[id]). Cron affiliate menyapu kemudian, tapi dashboard affiliate tak patut tunjuk
+      // "Awaiting delivery" sementara itu. Best-effort. supabase = klien service-role dari requireAdmin.
+      await reverseAffiliateAttributions(supabase!, id, 'lp_guest', 'cancelled').catch(() => {})
       return NextResponse.json({ ok: true, action: 'reject' })
     }
 

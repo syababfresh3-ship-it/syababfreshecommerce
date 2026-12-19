@@ -20,11 +20,23 @@ const BTN_2 = 'w-full inline-flex items-center justify-center gap-1.5 border bor
 const HERE = encodeURIComponent('/affiliate/join')
 const TERMS_LINK = 'font-semibold text-gray-900 underline underline-offset-2'
 const BLOCKED_MSG = 'This account is not eligible for the affiliate program. If you think this is a mistake, contact support.'
+const PHONE_MSG = 'Please enter a valid Malaysian mobile number'
 
-export function JoinClient({ loggedIn, userName, blocked, products, baseRate, terms }: {
+// Nombor bimbit Malaysia untuk borang join: buang ruang/sengkang/+, mesti digit sahaja, 9–12 digit, bermula
+// 01 atau 601, dan bentuk kanonik 601 + 8–9 digit — peraturan SAMA dengan /api/affiliate/signup supaya klien
+// tak pernah hantar nombor yang pelayan tolak. Pulangkan null bila tak sah.
+function normalizeMyMobile(raw: string): string | null {
+  const s = raw.replace(/[\s\-+]/g, '')
+  if (!/^\d{9,12}$/.test(s) || !/^(01|601)/.test(s)) return null
+  const n = s.startsWith('0') ? `6${s}` : s
+  return /^601\d{8,9}$/.test(n) ? n : null
+}
+
+export function JoinClient({ loggedIn, userName, blocked, hasPhone, products, baseRate, terms }: {
   loggedIn: boolean
   userName: string | null
   blocked: boolean                                   // profiles.affiliate_blocked_at diset → notis, tiada butang join
+  hasPhone: boolean                                  // profiles.phone ada → tiada medan; false → medan nombor WhatsApp wajib
   products: JoinProduct[]
   baseRate: { pct: number; count: number } | null   // kadar asas semua produk lain (cth 1% × 110 produk)
   terms: JoinTerms
@@ -33,16 +45,22 @@ export function JoinClient({ loggedIn, userName, blocked, products, baseRate, te
   const [loading, setLoading] = useState(false)
   const [agreed, setAgreed] = useState(false)        // kotak semak Terms — wajib sebelum join
   const [notice, setNotice] = useState<string | null>(null)   // ralat 403 blocked dipapar inline, bukan toast sahaja
+  const [phone, setPhone] = useState('')                       // nombor WhatsApp — hanya bila !hasPhone
+  const [phoneError, setPhoneError] = useState<string | null>(null)
   const maxPct = products.reduce((m, p) => Math.max(m, p.pct), baseRate?.pct ?? 0)
 
   async function join() {
     if (!agreed) return
+    // Telefon wajib bila profil kosong — sahkan di klien dulu (mesej inline), pelayan sahkan semula.
+    const phoneToSend = hasPhone ? null : normalizeMyMobile(phone)
+    if (!hasPhone && !phoneToSend) { setPhoneError(PHONE_MSG); return }
     setLoading(true)
     setNotice(null)
+    setPhoneError(null)
     const res = await fetch('/api/affiliate/signup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accept_terms: true, terms_version: AFFILIATE_TERMS_VERSION }),
+      body: JSON.stringify({ accept_terms: true, terms_version: AFFILIATE_TERMS_VERSION, ...(phoneToSend ? { phone: phoneToSend } : {}) }),
     })
     const data = await res.json().catch(() => ({}))
     setLoading(false)
@@ -50,6 +68,10 @@ export function JoinClient({ loggedIn, userName, blocked, products, baseRate, te
       if (data.error === 'login_required') { router.push(`/login?redirect=${HERE}`); return }
       if (res.status === 403 && data.code === 'blocked') {
         setNotice(typeof data.error === 'string' && data.error ? data.error : BLOCKED_MSG)
+        return
+      }
+      if (res.status === 400 && (data.code === 'bad_phone' || data.code === 'phone_required')) {
+        setPhoneError(typeof data.error === 'string' && data.error ? data.error : PHONE_MSG)
         return
       }
       toast.error(data.error ?? 'Could not join. Please try again.')
@@ -95,6 +117,26 @@ export function JoinClient({ loggedIn, userName, blocked, products, baseRate, te
             <p className="text-sm text-gray-600 mt-1">
               Join with your existing account. Your dashboard opens right away with your links, clicks, orders and commission.
             </p>
+            {!hasPhone && (
+              <div className="mt-4">
+                <label htmlFor="affiliate-phone" className="block text-xs font-semibold text-gray-700">WhatsApp number</label>
+                <input
+                  id="affiliate-phone"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  required
+                  placeholder="0123456789"
+                  value={phone}
+                  onChange={e => { setPhone(e.target.value); if (phoneError) setPhoneError(null) }}
+                  aria-invalid={phoneError ? true : undefined}
+                  aria-describedby="affiliate-phone-hint"
+                  className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:border-gray-900"
+                />
+                <p id="affiliate-phone-hint" className="text-[11px] text-gray-500 mt-1">Malaysian mobile number. Required so your own purchases are not counted as commission.</p>
+                {phoneError && <p role="alert" className="text-xs text-gray-700 mt-1">{phoneError}</p>}
+              </div>
+            )}
             <label className="mt-4 flex items-start gap-2.5 text-sm text-gray-700 cursor-pointer">
               <input
                 type="checkbox"
