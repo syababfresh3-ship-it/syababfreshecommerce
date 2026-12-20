@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { confirmStorefrontOrder } from '@/lib/order-confirm'
 import { CHIP_WHITELIST } from '@/lib/chip-methods'
 
 const CHIP_API_URL = 'https://gate.chip-in.asia/api/v1'
@@ -49,22 +51,18 @@ export async function POST(req: NextRequest) {
   const order = orderRes.data
   const appUrl = getAppUrl()
 
-  // Build product line items
-  const products: { name: string; price: number; quantity: number }[] = (order.order_items as any[]).map((item) => ({
-    name: item.product_name,
-    price: Math.round(Number(item.unit_price) * 100), // Chip expects cents
-    quantity: item.quantity,
-  }))
-
-  // Add delivery fee as a line item if applicable
-  const deliveryFee = Number(order.delivery_fee ?? 0)
-  if (deliveryFee > 0) {
-    products.push({
-      name: 'Kos Penghantaran',
-      price: Math.round(deliveryFee * 100),
-      quantity: 1,
-    })
+  // Amaun = orders.total (sudah tolak promo + mata, campur penghantaran — dikira pelayan masa order dibuat).
+  // Audit 20 Dis 2026: dulu dibina dari order_items + penghantaran → diskaun promo/mata diabaikan, pelanggan
+  // terlebih caj (73 order, RM355.64). Satu baris sama seperti laluan tetamu/LP.
+  const totalCents = Math.round(Number(order.total) * 100)
+  if (!(totalCents > 0)) {
+    // Jumlah RM0 (mata tampung semua) — tiada apa perlu dibayar; sahkan terus (stok, mata, promo ditolak sekali).
+    await confirmStorefrontOrder(createAdminClient(), order.id)
+    return NextResponse.json({ checkoutUrl: `${appUrl}/orders/${order.id}?new=1` })
   }
+  const products: { name: string; price: number; quantity: number }[] = [
+    { name: `Pesanan ${order.order_number}`, price: totalCents, quantity: 1 },
+  ]
 
   // Whitelist ikut kaedah yang customer pilih → halaman CHIP terus ke kaedah itu.
   // Kaedah tanpa entry whitelist (cth ewallet) → tak dihantar (CHIP tunjuk semua).
@@ -117,12 +115,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'No checkout URL from gateway' }, { status: 502 })
   }
 
-  // Store Chip purchase ID for later payment verification
+  // Simpan id pembelian Chip untuk verify-payment / reconcile. Klien pelayan: polisi kemas kini pesanan untuk
+  // pelanggan dibuang (122), jadi kemas kini dengan klien pengguna gagal senyap — 0/100 pesanan Okt–Dis tiada payment_ref.
   if (chipData.id) {
-    await supabase
+    const { error: refErr } = await createAdminClient()
       .from('orders')
       .update({ payment_ref: chipData.id })
       .eq('id', order.id)
+      .eq('user_id', user.id)
+    if (refErr) console.error('[chip] gagal simpan payment_ref:', refErr.message)
   }
 
   return NextResponse.json({ checkoutUrl: chipData.checkout_url })

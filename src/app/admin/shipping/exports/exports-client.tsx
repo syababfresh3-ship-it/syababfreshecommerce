@@ -1,5 +1,6 @@
 'use client'
 
+import { escHtml } from '@/lib/html-escape'
 import { useState, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -328,7 +329,7 @@ async function printAwb(orders: ExportOrder[]) {
     // Papar ×N hanya bila pesan ≥2 unit; ×1 disorok sebab keliru dgn "(N pack)" dalam nama variant.
     const itemsList = o.items.map((it) => {
       const qty = it.quantity > 1 ? `<span class="qty">×${it.quantity}</span>` : ''
-      return `<li><span class="chk"></span>${qty}<span class="iname">${it.product_name}${it.variant_name ? ` (${it.variant_name})` : ''}</span></li>`
+      return `<li><span class="chk"></span>${qty}<span class="iname">${escHtml(it.product_name)}${it.variant_name ? ` (${escHtml(it.variant_name)})` : ''}</span></li>`
     }).join('')
     const isCod = o.payment_method === 'cod'
     const bc = barcodeUrl(o.order_number)
@@ -340,20 +341,20 @@ async function printAwb(orders: ExportOrder[]) {
         <div class="header">
           <img src="/syababfresh-logo.png" alt="SyababFresh" class="logo" onerror="this.style.display='none'" />
           <div class="header-right">
-            <div class="order-num">${o.order_number}</div>
+            <div class="order-num">${escHtml(o.order_number)}</div>
             ${isCod ? '<div class="cod-badge">COD</div>' : ''}
           </div>
         </div>
-        ${bc ? `<img class="barcode" src="${bc}" alt="${o.order_number}" />` : ''}
+        ${bc ? `<img class="barcode" src="${bc}" alt="${escHtml(o.order_number)}" />` : ''}
         <div class="divider"></div>
         <div class="section">
           <div class="label">RECIPIENT</div>
-          <div class="name">${name}</div>
-          <div class="phone">${phone}</div>
-          <div class="address">${address}</div>
-          <div class="postcode">${postcode} ${city}${state ? ', ' + state : ''}</div>
+          <div class="name">${escHtml(name)}</div>
+          <div class="phone">${escHtml(phone)}</div>
+          <div class="address">${escHtml(address)}</div>
+          <div class="postcode">${escHtml(postcode)} ${escHtml(city)}${state ? ', ' + escHtml(state) : ''}</div>
         </div>
-        ${o.notes ? `<div class="notes">📝 ${o.notes}</div>` : ''}
+        ${o.notes ? `<div class="notes">📝 ${escHtml(o.notes)}</div>` : ''}
         <div class="divider"></div>
         <div class="section grow">
           <div class="label">ITEM (${o.items.length})</div>
@@ -487,7 +488,7 @@ function printPickList(orders: ExportOrder[]) {
   const totalUnits = [...fresh, ...dry].reduce((s, x) => s + x.quantity, 0)
 
   const rowHtml = (it: PickRow) =>
-    `<li><span class="chk"></span><span class="iname">${it.product_name}${it.variant_name ? ` <span class="variant">(${it.variant_name})</span>` : ''}</span><span class="qty">×${it.quantity}</span></li>`
+    `<li><span class="chk"></span><span class="iname">${escHtml(it.product_name)}${it.variant_name ? ` <span class="variant">(${escHtml(it.variant_name)})</span>` : ''}</span><span class="qty">×${it.quantity}</span></li>`
 
   const sectionHtml = (title: string, items: PickRow[]) =>
     items.length

@@ -132,11 +132,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const { data: profile } = await supabase.from('profiles').select('full_name, email').eq('id', sf.user_id).single()
     if (!profile?.email) return fail
 
-    const products: ChipProduct[] = (sf.order_items as any[]).map((i) => ({
-      name: i.product_name, price: Math.round(Number(i.unit_price) * 100), quantity: i.quantity,
-    }))
-    const deliveryFee = Number(sf.delivery_fee ?? 0)
-    if (deliveryFee > 0) products.push({ name: 'Kos Penghantaran', price: Math.round(deliveryFee * 100), quantity: 1 })
+    // Amaun = orders.total (tolak promo + mata). Dulu dari order_items + penghantaran → terlebih caj (audit 20 Dis 2026).
+    const totalCents = Math.round(Number(sf.total) * 100)
+    if (!(totalCents > 0)) {
+      await confirmStorefrontOrder(supabase, sf.id)
+      return NextResponse.redirect(`${appUrl}/orders/${sf.id}`, 302)
+    }
+    const products: ChipProduct[] = [{ name: `Pesanan ${sf.order_number}`, price: totalCents, quantity: 1 }]
 
     const out = await createCheckout({
       client: { email: profile.email, ...(profile.full_name ? { full_name: profile.full_name } : {}) },

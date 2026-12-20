@@ -1,5 +1,6 @@
 'use client'
 
+import { escHtml } from '@/lib/html-escape'
 import { useState, useMemo, useCallback, useEffect } from 'react'
 import {
   Truck, ChevronDown, ChevronRight, Copy, CheckCheck, RefreshCw,
@@ -373,17 +374,17 @@ function ZoneGroupCard({
   function handlePrint() {
     const win = window.open('', '_blank')
     if (!win) return
-    const html = `<html><head><title>${group.zone.name}</title>
+    const html = `<html><head><title>${escHtml(group.zone.name)}</title>
       <style>body{font-family:sans-serif;padding:20px}h2{margin-bottom:16px}.order{border:1px solid #ddd;padding:12px;margin-bottom:12px;border-radius:8px}p{margin:3px 0;font-size:13px}</style>
       </head><body>
-      <h2>${group.zone.emoji} ${group.zone.name} — ${group.orders.length} order</h2>
+      <h2>${escHtml(group.zone.emoji)} ${escHtml(group.zone.name)} — ${group.orders.length} order</h2>
       ${group.orders.map((o, idx) => `
         <div class="order">
-          <p><strong>${idx + 1}. ${o.full_name ?? '—'}</strong> — ${o.phone ?? '—'}</p>
-          <p>${o.order_number} | RM${Number(o.total).toFixed(2)} | ${o.payment_status === 'paid' ? '✓ Bayar' : 'COD'}</p>
-          <p>📍 ${o.delivery_address ?? '—'}</p>
-          <p>📦 ${getItemsSummary(o.items)}</p>
-          ${o.notes ? `<p>📝 ${o.notes}</p>` : ''}
+          <p><strong>${idx + 1}. ${escHtml(o.full_name ?? '—')}</strong> — ${escHtml(o.phone ?? '—')}</p>
+          <p>${escHtml(o.order_number)} | RM${Number(o.total).toFixed(2)} | ${o.payment_status === 'paid' ? '✓ Bayar' : 'COD'}</p>
+          <p>📍 ${escHtml(o.delivery_address ?? '—')}</p>
+          <p>📦 ${escHtml(getItemsSummary(o.items))}</p>
+          ${o.notes ? `<p>📝 ${escHtml(o.notes)}</p>` : ''}
         </div>`).join('')}
       </body></html>`
     win.document.write(html)
