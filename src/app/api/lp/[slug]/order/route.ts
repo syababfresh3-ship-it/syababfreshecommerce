@@ -21,6 +21,8 @@ import { loadPromoRules, quotaRemaining } from '@/lib/lp-promo-rules-server'
 import { NextResponse } from 'next/server'
 import { stampAffiliateAttributions } from '@/lib/affiliate-stamp'
 import { queueOpsAlert, opsCodText } from '@/lib/ops-alerts'
+import { reservePoints, claimPromo, releaseOrderHolds } from '@/lib/order-holds'
+import { orderLinkToken } from '@/lib/order-link-token'
 
 // Gate murah (bentuk sahaja). Senarai SEBENAR yang dibenarkan datang dari LP —
 // disahkan selepas halaman dimuat (lib/lp-payment). Dulu hanya senarai ini yang
@@ -29,6 +31,14 @@ const VALID_PAYMENT = ['cod', 'bank_transfer', 'fpx', 'ewallet']
 const CHIP_API_URL = 'https://gate.chip-in.asia/api/v1'
 // PostgREST bila kolum belum wujud (migration 132 belum dijalankan)
 const MISSING_COLUMN = new Set(['42703', 'PGRST204'])
+
+// Tulis bendera tempahan Fasa 2 (migration 194) pada pesanan LP. Gagal (cth. lajur belum wujud 42703/PGRST204) → false;
+// pemanggil pulangkan tempahan itu supaya laluan lama (COD di bawah / webhook FPX / kelulusan admin) berjalan seperti dulu.
+async function markHold(sb: ReturnType<typeof createAdminClient>, orderId: string, col: 'points_reserved_at' | 'promo_claimed_at'): Promise<boolean> {
+  const { error } = await sb.from('lp_guest_orders').update({ [col]: new Date().toISOString() }).eq('id', orderId)
+  if (error && !MISSING_COLUMN.has(error.code ?? '')) console.error(`[lp-order] bendera ${col} gagal:`, error.message)
+  return !error
+}
 
 // SyababFresh tak hantar ke Malaysia Timur: Labuan (87), Sabah (88–91), Sarawak (93–98).
 // Disemak SEBELUM cabang free_shipping / had percuma — dulu varian percuma langkau
@@ -83,7 +93,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   // Anti-bot lapisan 3: honeypot — fake-200, tiada row/email/CHIP.
   if (isHoneypotFilled(body)) {
     console.warn(`[order-guard] honeypot hit (lp-order:${slug}) ip=${ip}`)
-    return NextResponse.json({ ok: true, order_number: fakeOrderNumber(), total: 0, delivery_fee: 0, payment_method: body?.payment_method ?? 'cod' })
+    return NextResponse.json({ ok: true, order_number: fakeOrderNumber(), total: 0, delivery_fee: 0, payment_method: body?.payment_method ?? 'cod', link_key: orderLinkToken(crypto.randomUUID()) })
   }
 
   const { name, phone, address, postcode, notes, payment_method = 'cod', source, items, delivery_method, pickup_date, promo_code, use_points, email, delivery_slot } = body
@@ -499,6 +509,52 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
 
   if (error || !order) return NextResponse.json({ error: error?.message ?? 'Gagal cipta pesanan' }, { status: 500 })
 
+  // ── Tempahan atomik promo & mata (Fasa 2 keselamatan, migration 194 — lib/order-holds) ──
+  // Dulu guna promo & mata ditolak lewat (COD/bank di bawah, FPX dalam webhook, COD berkelulusan semasa diluluskan) →
+  // kod max_uses=1 boleh dipakai berkali-kali & baki mata sama boleh dibelanja pada beberapa pesanan serentak. Kini
+  // dituntut SEKARANG untuk SEMUA kaedah bayaran (promo dulu, kemudian mata); bendera promo_claimed_at /
+  // points_reserved_at memberitahu laluan lama supaya tidak tolak dua kali. 'unsupported' (migration 194 belum
+  // dijalankan) → kelakuan lama, tiada bendera.
+  const orderId: string = order.id
+  let promoClaimed = false
+  let pointsReserved = false
+  if (promoCodeId) {
+    const claim = await claimPromo(supabase, promoCodeId)
+    if (claim === 'exhausted') {
+      await supabase.from('lp_guest_orders').delete().eq('id', orderId)
+      return NextResponse.json({ error: 'Kod promo ini sudah habis digunakan.' }, { status: 400 })
+    }
+    if (claim === 'ok') {
+      promoClaimed = await markHold(supabase, orderId, 'promo_claimed_at')
+      // Bendera tak tertulis → pulangkan guna itu & ikut aliran lama
+      if (!promoClaimed) await supabase.rpc('release_promo_use', { p_promo: promoCodeId })
+    }
+  }
+  if (userId && pointsUsed > 0) {
+    const hold = await reservePoints(supabase, userId, pointsUsed)
+    if (hold === 'insufficient') {
+      await releaseOrderHolds(supabase, 'lp_guest', orderId)   // pulangkan guna promo yang sudah dituntut (idempoten)
+      await supabase.from('lp_guest_orders').delete().eq('id', orderId)
+      return NextResponse.json({ error: 'Mata tidak mencukupi. Muat semula dan cuba lagi.' }, { status: 400 })
+    }
+    if (hold === 'ok') {
+      // Lejar dalam format yang dicari reverseLpLoyalty ('Redeem % LP <no>%'; order_id null — FK ke public.orders)
+      const { data: led, error: ledErr } = await supabase.from('loyalty_transactions').insert({
+        user_id: userId, order_id: null, points: -pointsUsed, type: 'redeem',
+        description: `Redeem ${pointsUsed} mata untuk LP ${order.order_number}`,
+      }).select('id').single()
+      pointsReserved = !ledErr && !!led && await markHold(supabase, orderId, 'points_reserved_at')
+      if (!pointsReserved) {
+        // Lejar / bendera gagal → pulangkan baki & ikut aliran lama (tiada tolak dua kali)
+        if (led) await supabase.from('loyalty_transactions').delete().eq('id', led.id)
+        await supabase.rpc('increment_points', { uid: userId, pts: pointsUsed })
+      }
+    }
+  }
+
+  // Token pautan page berjaya (?k=) — tanpanya page hanya tunjuk status (lib/order-link-token)
+  const linkKey = orderLinkToken(orderId)
+
   // Cap attribution affiliate (migration 139/165): pautan LP ?aff=KOD → semua baris order ini.
   // Kod + id klik datang di peringkat order (body.aff, dari localStorage skop LP/kedai); pelayan
   // sahkan tetingkap ikut masa klik, kadar ikut produk, asas bersih diskaun (promo/flash/mata).
@@ -539,6 +595,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   // FPX / e-wallet — redirect to Chip payment gateway
   if (payment_method === 'fpx' || payment_method === 'ewallet') {
     if (!process.env.CHIP_SECRET_KEY || !process.env.CHIP_BRAND_ID) {
+      await releaseOrderHolds(supabase, 'lp_guest', orderId)   // pesanan tak boleh dibayar → pulangkan promo & mata
       return NextResponse.json({ error: 'Payment gateway tidak dikonfigurasi' }, { status: 503 })
     }
     const appUrl = getAppUrl()
@@ -562,29 +619,38 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
         purchase: { currency: 'MYR', products, notes: order.order_number },
         brand_id: process.env.CHIP_BRAND_ID,
         reference: order.id,
-        success_redirect: `${appUrl}/lp/${slug}/berjaya?pesanan=${order.order_number}`,
+        success_redirect: `${appUrl}/lp/${slug}/berjaya?pesanan=${order.order_number}&k=${linkKey}`,
         failure_redirect: `${appUrl}/lp/${slug}?bayar=gagal`,
         cancel_redirect: `${appUrl}/lp/${slug}`,
         success_callback: `${appUrl}/api/webhook/chip`,
         send_receipt: false,
       }),
     })
-    if (!chipRes.ok) return NextResponse.json({ error: 'Gagal sambung payment gateway' }, { status: 502 })
+    // Gagal cipta purchase CHIP → pesanan tak boleh dibayar; pulangkan promo & mata supaya pelanggan boleh cuba semula
+    if (!chipRes.ok) {
+      await releaseOrderHolds(supabase, 'lp_guest', orderId)
+      return NextResponse.json({ error: 'Gagal sambung payment gateway' }, { status: 502 })
+    }
     const chipData = await chipRes.json()
-    if (!chipData.checkout_url) return NextResponse.json({ error: 'Tiada checkout URL' }, { status: 502 })
+    if (!chipData.checkout_url) {
+      await releaseOrderHolds(supabase, 'lp_guest', orderId)
+      return NextResponse.json({ error: 'Tiada checkout URL' }, { status: 502 })
+    }
 
     // Store CHIP purchase id so the success page can verify payment directly (webhook fallback)
     if (chipData.id) {
       await supabase.from('lp_guest_orders').update({ payment_ref: chipData.id }).eq('id', order.id)
     }
 
-    return NextResponse.json({ checkoutUrl: chipData.checkout_url, order_number: order.order_number })
+    return NextResponse.json({ checkoutUrl: chipData.checkout_url, order_number: order.order_number, link_key: linkKey })
   }
 
   // Menunggu kelulusan admin (COD dari LP): JANGAN potong stok, jangan naikkan
   // kiraan promo, jangan tebus mata dan jangan hantar e-mel pengesahan. Semuanya
-  // dibuat dalam PATCH admin bila order diluluskan. Kalau ditolak, tiada apa yang
-  // perlu dipulangkan. Sama dengan pintu order pertama ahli storefront.
+  // dibuat dalam PATCH admin bila order diluluskan. Sama dengan pintu order pertama
+  // ahli storefront. Fasa 2 (migration 194): promo & mata kini sudah DITEMPAH di atas
+  // (bendera promo_claimed_at / points_reserved_at) — kelulusan langkau tolak semula,
+  // penolakan pulangkan melalui releaseOrderHolds. Tanpa migration: kelakuan lama.
   if (approvalPending) {
     // Amaran operasi ke kumpulan staf (lib/ops-alerts) — best-effort, tak patah aliran.
     await queueOpsAlert('cod', opsCodText({
@@ -601,19 +667,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       promo_discount: Math.max(0, discount - flashDiscount),
       points_discount: pointsDiscount,
       payment_method,
+      link_key: linkKey,
     })
   }
 
-  // COD / bank_transfer — promo uses naik sekarang (FPX dikira dalam webhook selepas bayar)
-  if (promoCodeId) {
+  // COD / bank_transfer — promo uses naik sekarang (FPX dikira dalam webhook selepas bayar).
+  // Fasa 2: guna sudah dituntut atomik di atas (promoClaimed) → jangan naik dua kali; blok ini laluan lama sahaja.
+  if (promoCodeId && !promoClaimed) {
     await supabase.rpc('increment_promo_uses', { promo_id: promoCodeId })
   }
 
   // Audit §0.7: COD/bank potong stok masa buat order (FPX/kad: masa bayaran disahkan)
   await deductLpOrderStock(supabase, order.id)
 
-  // COD / bank_transfer — tolak mata ditebus sekarang (FPX ditangguh ke webhook/verify selepas bayar)
-  if (pointsUsed > 0 && userId) {
+  // COD / bank_transfer — tolak mata ditebus sekarang (FPX ditangguh ke webhook/verify selepas bayar).
+  // Fasa 2: mata sudah ditempah atomik di atas untuk SEMUA kaedah (pointsReserved) — blok ini laluan lama sahaja
+  // (migration 194 belum dijalankan / lejar tempahan gagal).
+  if (!pointsReserved && pointsUsed > 0 && userId) {
     await supabase.from('loyalty_transactions').insert({
       user_id: userId, order_id: null, points: -pointsUsed, type: 'redeem',
       description: `Redeem ${pointsUsed} mata untuk LP ${order.order_number}`,
@@ -672,6 +742,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     promo_discount: Math.max(0, discount - flashDiscount),
     points_discount: pointsDiscount,
     payment_method,
+    link_key: linkKey,
   })
 }
 

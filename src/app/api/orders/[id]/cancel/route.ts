@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { restoreStorefrontOrderStock } from '@/lib/stock'
 import { reverseOrderLoyalty } from '@/lib/loyalty-reverse'
+import { releaseOrderHolds } from '@/lib/order-holds'
 
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -23,6 +24,8 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   await restoreStorefrontOrderStock(admin, id)
   const { data: o } = await admin.from('orders').select('user_id, total, order_number').eq('id', id).single()
   if (o?.user_id) await reverseOrderLoyalty(admin, { id, ...o }).catch(() => {})
+  // Fasa 2 (migration 194): lepaskan mata ditempah & guna promo dituntut masa order dibuat. Idempoten.
+  await releaseOrderHolds(admin, 'order', id)
 
   return NextResponse.json({ ok: true })
 }

@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import Link from 'next/link'
 import { ShoppingBag, ChevronRight } from 'lucide-react'
+import { getProfilePhoneStatus } from '@/lib/lp-loyalty'
 import { Pagination } from '@/components/ui/pagination'
 import { SfShell } from '@/components/storev2/sf-shell'
 import { SfReorderButton, type ReorderItem } from '@/components/storev2/sf-reorder-button'
@@ -23,7 +24,7 @@ type Order = {
   tracking_url?: string | null; tracking_number?: string | null; delivery_method?: string | null
 }
 
-async function getOrders() {
+async function getOrders(): Promise<{ orders: Order[]; needVerify: boolean } | null> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return null
@@ -41,7 +42,11 @@ async function getOrders() {
   }))
 
   // Order guest (lp_guest_orders) dipadan ikut EMAIL atau TELEFON pengguna (ditapis ketat).
-  const { data: prof } = await supabase.from('profiles').select('phone').eq('id', user.id).single()
+  // Migration 194: padanan TELEFON hanya bila nombor profil disahkan OTP — dulu daftar dengan nombor orang lain terus
+  // nampak pesanan LP mereka. Belum disahkan → hanya pesanan yang dipaut ke akaun ini (user_id). Lajur belum wujud →
+  // dianggap disahkan (kelakuan lama).
+  const prof = await getProfilePhoneStatus(supabase, user.id)
+  const phoneVerified = !!prof?.verified
   const email = (user.email ?? '').trim().toLowerCase()
   const phoneDigits = (prof?.phone ?? '').replace(/\D/g, '')
   const last9 = phoneDigits.length >= 9 ? phoneDigits.slice(-9) : ''
@@ -54,7 +59,9 @@ async function getOrders() {
       last9 ? admin.from('lp_guest_orders').select(sel).ilike('phone', `%${last9}%`).order('created_at', { ascending: false }).limit(200) : Promise.resolve({ data: [] }),
     ])
     const seen = new Set(merged.map(m => m.id))
-    for (const o of [...(byEmail.data ?? []), ...(byPhone.data ?? [])]) {
+    // Padanan telefon tanpa pengesahan → hanya baris yang user_id-nya akaun ini.
+    const phoneRows = phoneVerified ? (byPhone.data ?? []) : (byPhone.data ?? []).filter(o => (o as { user_id?: string | null }).user_id === user.id)
+    for (const o of [...(byEmail.data ?? []), ...phoneRows]) {
       if (seen.has(o.id)) continue
       if ((o as any).user_id && (o as any).user_id !== user.id) continue
       seen.add(o.id)
@@ -71,7 +78,7 @@ async function getOrders() {
   }
 
   merged.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-  return merged
+  return { orders: merged, needVerify: !!last9 && !phoneVerified }
 }
 
 function itemsText(o: Order) {
@@ -97,9 +104,10 @@ export default async function OrdersPage({
 }) {
   const { page: pageStr } = await searchParams
   const page = Math.max(1, parseInt(pageStr ?? '1', 10) || 1)
-  const all = await getOrders()
+  const res = await getOrders()
   // Guest (tak log masuk) → view guest (CTA login + jejak ikut telefon), bukan paksa login.
-  if (all === null) return <SfShell><GuestOrders /></SfShell>
+  if (res === null) return <SfShell><GuestOrders /></SfShell>
+  const { orders: all, needVerify } = res
 
   // Utamakan order yang paling jauh progres (Dihantar dulu — yang boleh di-track),
   // kemudian paling terkini.
@@ -130,6 +138,14 @@ export default async function OrdersPage({
   return (
     <SfShell>
       <div className="px-4 pt-4 pb-8">
+        {/* Telefon belum disahkan (migration 194) → pesanan tanpa log masuk tidak dipadan ikut telefon */}
+        {needVerify && (
+          <Link href="/profile" className="flex items-center gap-2 mb-3 rounded-xl border border-gray-200 bg-white px-3 py-2.5 active:bg-gray-50 transition">
+            <span className="flex-1 text-[12px] text-gray-600">Sahkan nombor telefon di Profil untuk lihat pesanan tanpa log masuk.</span>
+            <ChevronRight className="h-4 w-4 text-gray-300 shrink-0" />
+          </Link>
+        )}
+
         {/* ===== Pesanan Aktif ===== */}
         {active && <SfActiveOrder order={active} />}
 

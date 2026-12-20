@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sendOrderConfirmationEmail } from '@/lib/zeptomail'
+import { getOrderHoldState } from '@/lib/order-confirm'
 
 // ============================================================
 // Kelulusan pesanan COD / bank transfer PERTAMA pelanggan kedai (orders.needs_approval,
@@ -56,15 +57,17 @@ export async function approveStorefrontOrder(sb: SB, orderId: string, opts: { st
 
     // Mata ditebus & guna promo — sama seperti /finalize (dulu hilang untuk pesanan kelulusan:
     // pelanggan dapat diskaun mata tetapi mata tidak ditolak, had guna promo tidak bertambah).
+    // Fasa 2 (migration 194): mata/promo yang sudah ditempah masa order dibuat TIDAK ditolak/dikira semula.
+    const holds = await getOrderHoldState(sb, 'order', orderId)
     const pointsUsed = Number(order.points_used ?? 0)
-    if (pointsUsed > 0 && order.user_id) {
+    if (pointsUsed > 0 && order.user_id && !holds.pointsHeld) {
       await sb.from('loyalty_transactions').insert({
         user_id: order.user_id, order_id: orderId, points: -pointsUsed, type: 'redeem',
         description: `Redeem ${pointsUsed} mata untuk pesanan`,
       })
       await sb.rpc('increment_points', { uid: order.user_id, pts: -pointsUsed })
     }
-    if (order.promo_code_id) await sb.rpc('increment_promo_uses', { promo_id: order.promo_code_id })
+    if (order.promo_code_id && !holds.promoHeld) await sb.rpc('increment_promo_uses', { promo_id: order.promo_code_id })
   }
 
   const status = opts.status && STATUS_TS[opts.status] ? opts.status : 'confirmed'

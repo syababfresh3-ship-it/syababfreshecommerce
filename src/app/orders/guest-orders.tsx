@@ -6,7 +6,13 @@ import Link from "next/link";
 import { Search, Package, ChevronRight, Loader2, LogIn } from "lucide-react";
 import { statusStyles, statusLabel } from "./status";
 
-type TrackOrder = { id: string; order_number: string; status: string; total: number; created_at: string };
+// Tiada `id` (UUID) — API jejak tanpa OTP tak dedahkan pautan /resit lagi (Fasa 2 keselamatan, 20 Dis 2026).
+type TrackOrder = { order_number: string; status: string; total: number; created_at: string };
+
+// Butiran penuh/resit melalui WhatsApp support (nombor sama seperti notis COD) — bawa no. pesanan sahaja.
+const CS = (process.env.NEXT_PUBLIC_WHATSAPP_SUPPORT || "601156816548").replace(/\D/g, "");
+const waTrackHref = (orderNumber: string) =>
+  `https://wa.me/${CS}?text=${encodeURIComponent(`Assalamualaikum, saya ingin semak status pesanan ${orderNumber}.`)}`;
 
 export function GuestOrders() {
   const [phone, setPhone] = useState("");
@@ -80,7 +86,7 @@ export function GuestOrders() {
         ) : (
           <div className="space-y-2.5">
             {orders.map((o) => (
-              <Link key={o.id} href={`/resit/${o.id}`} className="block bg-white rounded-2xl border border-gray-200 px-4 py-3.5 active:scale-[0.99] transition">
+              <a key={o.order_number} href={waTrackHref(o.order_number)} target="_blank" rel="noopener noreferrer" className="block bg-white rounded-2xl border border-gray-200 px-4 py-3.5 active:scale-[0.99] transition">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
@@ -98,8 +104,9 @@ export function GuestOrders() {
                     <ChevronRight className="h-4 w-4 text-gray-300" />
                   </div>
                 </div>
-              </Link>
+              </a>
             ))}
+            <p className="text-[11px] text-gray-400 text-center pt-1">Tekan pesanan untuk semak butiran melalui WhatsApp.</p>
           </div>
         )
       )}

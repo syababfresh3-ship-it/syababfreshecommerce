@@ -8,12 +8,17 @@ import { normalizePhone, isValidMyMobile } from '@/lib/phone'
 import { checkRateLimit, issueOtp, verifyOtp } from '@/lib/support/otp'
 import { rateLimitDb, clientIp } from '@/lib/rate-limit-db'
 import { getCodOtpConfig, sendCodOtp, markCodVerified } from '@/lib/cod-otp'
+import { getProfilePhoneStatus } from '@/lib/lp-loyalty'
+import { isMissingColumnError } from '@/lib/promo-rules'
 
 // POST /api/profile/phone — tukar nombor telefon profil dengan OTP WhatsApp (migration 193).
 // Audit keselamatan 20 Dis 2026: profiles.phone dulu boleh ditukar bebas oleh pelanggan → tuntut mata POS
 // orang lain (trigger loyalty_claim_pending) & lihat pesanan LP mereka. Kini lajur dikunci untuk JWT; satu-satunya
 // laluan ialah di sini: { action:'send', phone } hantar kod ke nombor BAHARU, { action:'verify', phone, code }
 // sahkan kod lalu simpan (service_role). Kod & had per nombor kongsi lib/support/otp (sama dengan OTP COD).
+// Migration 194: verify juga set profiles.phone_verified_at. Nombor SEMASA yang belum disahkan boleh disahkan melalui
+// laluan sama (send/verify dengan nombor sendiri); hanya nombor sama + sudah disahkan dipulangkan { unchanged }.
+// Lajur belum wujud (194 belum jalan) → semua nombor dianggap disahkan & simpan tanpa lajur itu (kelakuan lama).
 
 export async function POST(req: Request) {
   const userClient = await createClient()
@@ -26,8 +31,8 @@ export async function POST(req: Request) {
   const phone = normalizePhone(raw)
   const admin = createAdminClient()
 
-  const { data: prof } = await admin.from('profiles').select('phone').eq('id', user.id).maybeSingle()
-  if (normalizePhone(prof?.phone) === phone) return NextResponse.json({ ok: true, unchanged: true, phone })
+  const prof = await getProfilePhoneStatus(admin, user.id)
+  if (normalizePhone(prof?.phone) === phone && prof?.verified) return NextResponse.json({ ok: true, unchanged: true, phone })
 
   if (body.action === 'send') {
     const ip = clientIp(req) || 'unknown'
@@ -52,10 +57,12 @@ export async function POST(req: Request) {
     const code = typeof body.code === 'string' ? body.code.replace(/\D/g, '') : ''
     if (!/^\d{6}$/.test(code)) return NextResponse.json({ error: 'Masukkan kod 6 digit.' }, { status: 400 })
     if (!(await verifyOtp(admin, phone, code))) return NextResponse.json({ error: 'Kod salah atau sudah luput. Minta kod baharu.' }, { status: 400 })
-    const { error } = await admin.from('profiles').update({ phone }).eq('id', user.id)
+    // Telefon + phone_verified_at dalam SATU update (trigger 194 tarik status disahkan jika nombor berubah tanpanya).
+    let { error } = await admin.from('profiles').update({ phone, phone_verified_at: new Date().toISOString() }).eq('id', user.id)
+    if (error && isMissingColumnError(error)) ({ error } = await admin.from('profiles').update({ phone }).eq('id', user.id))
     if (error) return NextResponse.json({ error: 'Gagal simpan nombor. Cuba lagi.' }, { status: 500 })
     await markCodVerified(admin, phone, 'whatsapp', clientIp(req) || null).catch(() => {})
-    return NextResponse.json({ ok: true, phone })
+    return NextResponse.json({ ok: true, phone, verified: true })
   }
 
   return NextResponse.json({ error: 'Tindakan tidak sah.' }, { status: 400 })

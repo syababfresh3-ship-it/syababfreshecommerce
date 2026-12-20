@@ -7,6 +7,7 @@ import { restoreStorefrontOrderStock } from '@/lib/stock'
 import { canTransition, transitionError } from '@/lib/order-status'
 import { handleOrderDelivered, handleOrderPaid, reverseAffiliateAttributions } from '@/lib/order-delivered'
 import { approveStorefrontOrder } from '@/lib/order-approval'
+import { releaseOrderHolds } from '@/lib/order-holds'
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   // Audit §0.3: dulu tiada auth — sesiapa dengan UUID dapat alamat/telefon/email pelanggan
@@ -74,6 +75,8 @@ export async function PATCH(
       }).eq('id', id)
       // Komisen affiliate pending pesanan yang ditolak → reversed (dulu tergantung "Awaiting delivery" selama-lamanya).
       await reverseAffiliateAttributions(supabase, id, 'order', 'cancelled')
+      // Fasa 2 (migration 194): pulangkan mata ditempah & guna promo dituntut masa order dibuat. Idempoten.
+      await releaseOrderHolds(supabase, 'order', id)
       return NextResponse.json({ ok: true })
     }
     const r = await approveStorefrontOrder(supabase, id)
@@ -147,6 +150,7 @@ export async function PATCH(
     const { data: o } = await supabase.from('orders').select('user_id, total, order_number').eq('id', id).single()
     if (o?.user_id) await reverseOrderLoyalty(supabase, { id, ...o })
     await reverseAffiliateAttributions(supabase, id, 'order', 'cancelled')   // migration 139/165: pending dibatalkan, credited ditolak balik
+    await releaseOrderHolds(supabase, 'order', id)   // migration 194: lepaskan guna promo dituntut (mata sudah dipulang di atas). Idempoten.
   }
 
   // On refund: reverse earned points + spend, give back redeemed points

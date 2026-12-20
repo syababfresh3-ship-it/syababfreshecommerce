@@ -3,7 +3,7 @@ import { CHIP_METHODS } from '@/lib/chip-methods'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendCapiPurchase } from '@/lib/meta-capi'
-import { confirmStorefrontOrder } from '@/lib/order-confirm'
+import { confirmStorefrontOrder, chipPaymentMatchesOrder } from '@/lib/order-confirm'
 
 const CHIP_API_URL = 'https://gate.chip-in.asia/api/v1'
 
@@ -68,6 +68,8 @@ export async function POST(
 
   const purchase = await chipRes.json()
   if (purchase.status !== 'paid') return NextResponse.json({ status: 'unpaid' })
+  // Fasa 2 keselamatan: rujukan purchase = id pesanan & amaun ≥ total — jika tidak, layan seperti belum dibayar.
+  if (!chipPaymentMatchesOrder(purchase, order, 'verify-payment')) return NextResponse.json({ status: 'unpaid' })
 
   // Payment confirmed — flip + inventory + loyalty redeem + customer/admin notify.
   // Idempotent: only the caller that wins pending→confirmed runs the side effects.

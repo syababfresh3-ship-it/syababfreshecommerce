@@ -2,15 +2,15 @@ import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { NextResponse, type NextRequest } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { awardLpLoyalty } from '@/lib/lp-loyalty'
+import { awardLpLoyalty, getProfilePhoneStatus } from '@/lib/lp-loyalty'
 import { ensureWelcomeVoucher } from '@/lib/welcome-voucher'
+import { safeRedirectPath } from '@/lib/safe-redirect'
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
-  // Validate next to prevent open redirect — only allow relative paths
-  const rawNext = searchParams.get('next') ?? '/'
-  const next = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/'
+  // Validate next to prevent open redirect — hanya laluan relatif dalam origin sendiri (lib/safe-redirect)
+  const next = safeRedirectPath(searchParams.get('next'), '/')
   const refCode = searchParams.get('ref')
 
   if (!code) {
@@ -50,10 +50,11 @@ export async function GET(request: NextRequest) {
   if (data.user) {
     try {
       const adminDb = createAdminClient()
-      const { data: prof } = await adminDb.from('profiles').select('phone').eq('id', data.user.id).single()
+      const prof = await getProfilePhoneStatus(adminDb, data.user.id)
       const seen = new Set<string>()
-      // Padan ikut telefon (normalize 9 digit, via RPC)
-      if (prof?.phone) {
+      // Padan ikut telefon (normalize 9 digit, via RPC) — HANYA nombor disahkan OTP (migration 194). Dulu daftar
+      // dengan nombor orang lain terus menuntut mata pesanan LP mereka. Lajur belum wujud → dianggap disahkan.
+      if (prof?.phone && prof.verified) {
         const { data: lpOrders } = await adminDb.rpc('lp_orders_for_phone', { p_phone: prof.phone })
         for (const o of (lpOrders ?? [])) {
           if (seen.has(o.id)) continue

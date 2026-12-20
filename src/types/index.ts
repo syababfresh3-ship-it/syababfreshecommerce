@@ -6,6 +6,8 @@ export interface Profile {
   id: string
   full_name: string | null
   phone: string | null
+  // Migration 194: masa telefon disahkan OTP; null = belum disahkan; undefined = lajur belum wujud (anggap disahkan)
+  phone_verified_at?: string | null
   email: string | null
   avatar_url: string | null
   tier_id: string | null

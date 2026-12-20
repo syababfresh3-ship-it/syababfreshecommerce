@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { confirmLpGuestOrder } from '@/lib/order-confirm'
+import { confirmLpGuestOrder, chipPaymentMatchesOrder } from '@/lib/order-confirm'
 
 export const runtime = 'nodejs'
 
@@ -17,7 +17,7 @@ export async function POST(
 
   const { data: order } = await supabase
     .from('lp_guest_orders')
-    .select('id, status, payment_method, payment_ref')
+    .select('id, order_number, total, status, payment_method, payment_ref')
     .eq('id', orderId)
     .maybeSingle()
 
@@ -43,6 +43,8 @@ export async function POST(
 
   const purchase = await chipRes.json()
   if (purchase.status !== 'paid') return NextResponse.json({ status: 'pending' })
+  // Fasa 2 keselamatan: rujukan purchase = id pesanan & amaun ≥ total — jika tidak, layan seperti belum dibayar.
+  if (!chipPaymentMatchesOrder(purchase, order, 'lp-verify-payment')) return NextResponse.json({ status: 'pending' })
 
   // Payment confirmed — shared idempotent confirm (flip + promo/points + notify).
   const result = await confirmLpGuestOrder(supabase, orderId)

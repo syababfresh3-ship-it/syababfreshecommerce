@@ -2,8 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { ensureDealForGiftOrderPayment } from '@/lib/gift-deals-server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createVerify } from 'crypto'
-import { confirmLpGuestOrder, confirmStorefrontOrder, normalizeChipPem } from '@/lib/order-confirm'
+import {
+  confirmLpGuestOrder, confirmStorefrontOrder, normalizeChipPem,
+  chipPaidCents, chipPaymentMatchesOrder, loadOrderForChipCheck, type ChipPurchaseLike,
+} from '@/lib/order-confirm'
 import { queueOpsAlert, opsPaymentText } from '@/lib/ops-alerts'
+import { releaseOrderHolds } from '@/lib/order-holds'
 
 export const runtime = 'nodejs'
 
@@ -51,6 +55,20 @@ async function getChipPublicKeys(): Promise<string[]> {
   const accountKey = await fetchAccountPublicKey()
   if (accountKey) keys.push(accountKey)
   return keys
+}
+
+// Purchase penuh dari CHIP — hanya bila payload webhook tiada amaun (semakan amaun Fasa 2 keselamatan).
+async function fetchChipPurchase(purchaseId: string): Promise<ChipPurchaseLike | null> {
+  const secret = process.env.CHIP_SECRET_KEY
+  if (!secret) return null
+  try {
+    const res = await fetch(`${CHIP_API_URL}/purchases/${encodeURIComponent(purchaseId)}/`, {
+      headers: { Authorization: `Bearer ${secret}` },
+    })
+    return res.ok ? ((await res.json()) as ChipPurchaseLike) : null
+  } catch {
+    return null
+  }
 }
 
 function verifySignature(rawBody: string, signature: string, publicKeyPem: string): boolean {
@@ -118,15 +136,30 @@ export async function POST(req: NextRequest) {
   // ── Tempahan Gift Studio: reference = `gift:<id>:<kind>` (migration 137) ────────
   // Cawangan terasing dari order kedai/LP. Deposit lunas → deposit_paid + confirmed;
   // baki lunas → paid. Idempotent. Kegagalan bayar TIDAK batal (customer boleh cuba lagi).
+  // Bayaran gift ialah separa (deposit/baki) — semakan amaun vs total pesanan TIDAK digunakan di sini.
   if (orderId.startsWith('gift:')) {
     const [, giftId, kind] = orderId.split(':')
     const paidNow = eventType ? eventType === 'purchase.paid' : purchaseStatus === 'paid'
     if (paidNow && giftId) {
-      const patch = kind === 'balance'
-        ? { payment_status: 'paid', updated_at: new Date().toISOString() }
-        : { payment_status: 'deposit_paid', updated_at: new Date().toISOString() }
-      await supabase.from('gift_orders').update(patch).eq('id', giftId).neq('payment_status', 'paid')
-      if (kind !== 'balance') {
+      const now = new Date().toISOString()
+      if (kind === 'balance') {
+        // Fasa 2 keselamatan: baki hanya melunaskan tempahan yang deposit SUDAH dibayar. Dulu pay-link ?kind=balance
+        // boleh dijana tanpa deposit, dan bayaran baki sahaja terus menanda tempahan 'paid' (lunas penuh).
+        const { data: done } = await supabase.from('gift_orders')
+          .update({ payment_status: 'paid', updated_at: now })
+          .eq('id', giftId).eq('payment_status', 'deposit_paid')
+          .select('id')
+        if (!done?.length) {
+          const { data: cur } = await supabase.from('gift_orders').select('order_number, payment_status').eq('id', giftId).maybeSingle()
+          if (cur?.payment_status !== 'paid') {
+            console.error('[chip-webhook] bayaran BAKI gift tanpa deposit dibayar — status tidak diubah, semak manual', {
+              giftId, order: cur?.order_number ?? null, payment_status: cur?.payment_status ?? null, purchase: body.id ?? null,
+            })
+            return NextResponse.json({ ok: true })
+          }
+        }
+      } else {
+        await supabase.from('gift_orders').update({ payment_status: 'deposit_paid', updated_at: now }).eq('id', giftId).neq('payment_status', 'paid')
         await supabase.from('gift_orders').update({ status: 'confirmed' }).eq('id', giftId).in('status', ['enquiry', 'quoted'])
       }
       // Pipeline Gift (migration 147/148): deal lahir/dikemas kini automatik — best-effort, tak jejas webhook.
@@ -165,10 +198,25 @@ export async function POST(req: NextRequest) {
         reason: eventType ?? purchaseStatus ?? null,
       }), { orderId: hit.id })
     }
+    // Fasa 2 (migration 194): pulangkan mata ditempah & guna promo dituntut masa order dibuat. Idempoten.
+    if (sfRow) await releaseOrderHolds(supabase, 'order', sfRow.id)
+    if (lpRow) await releaseOrderHolds(supabase, 'lp_guest', lpRow.id)
     return NextResponse.json({ ok: true })
   }
 
   if (outcome !== 'paid') {
+    return NextResponse.json({ ok: true })
+  }
+
+  // Fasa 2 keselamatan: purchase mesti untuk pesanan ini & amaun cukup (≥ total − 1 sen) sebelum disahkan.
+  // Payload sudah disahkan tandatangan; jika amaun tiada dalam payload, ambil purchase terus dari CHIP.
+  // Tidak sepadan → tidak disahkan (sama seperti purchase belum dibayar); console.error untuk semakan staf.
+  let purchase = body as ChipPurchaseLike
+  if (chipPaidCents(purchase) === null && typeof body.id === 'string') {
+    purchase = (await fetchChipPurchase(body.id)) ?? purchase
+  }
+  const target = await loadOrderForChipCheck(supabase, orderId)
+  if (!target || !chipPaymentMatchesOrder(purchase, target, 'chip-webhook')) {
     return NextResponse.json({ ok: true })
   }
 

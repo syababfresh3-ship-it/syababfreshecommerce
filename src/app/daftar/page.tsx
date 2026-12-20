@@ -4,6 +4,7 @@ import { Suspense, useState, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import { safeRedirectPath } from '@/lib/safe-redirect'
 import { toast } from 'sonner'
 import { Loader2, Gift, ChevronDown, MailCheck } from 'lucide-react'
 
@@ -21,7 +22,9 @@ function GoogleIcon() {
 function DaftarForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const redirectTo = searchParams.get('redirect') || '/'
+  // Fasa 2 keselamatan: hanya laluan relatif dalam laman sendiri (elak open redirect). Nilai bersih ini dipakai untuk
+  // router.push, ?next= OAuth & emailRedirectTo, dan pautan /login?redirect=.
+  const redirectTo = safeRedirectPath(searchParams.get('redirect'), '/')
   const refCodeParam = searchParams.get('ref') ?? ''
 
   const [loading, setLoading] = useState(false)

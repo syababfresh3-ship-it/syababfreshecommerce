@@ -9,12 +9,14 @@ export async function reverseOrderLoyalty(
   supabase: SupabaseClient,
   order: { id: string; order_number: string; user_id: string; total: number | string }
 ): Promise<{ reversed: boolean; net?: number; reason?: string }> {
-  // Already reversed?
+  // Already reversed? Hanya penanda pembalikan sendiri ('Refund <no>…') — baris 'adjustment' lain pada pesanan sama
+  // (cth. pampasan terlebih caj CHIP 20 Dis 2026) tidak boleh menghalang pembalikan.
   const { data: existing } = await supabase
     .from('loyalty_transactions')
     .select('id')
     .eq('order_id', order.id)
     .eq('type', 'adjustment')
+    .like('description', 'Refund %')
     .limit(1)
   if (existing && existing.length) return { reversed: false, reason: 'already_reversed' }
 

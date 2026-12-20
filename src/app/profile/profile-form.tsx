@@ -4,12 +4,14 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
-import { Loader2 } from 'lucide-react'
+import { Loader2, CheckCircle2 } from 'lucide-react'
 import { normalizePhone, isValidMyMobile } from '@/lib/phone'
 import type { Profile } from '@/types'
 
 // Nombor telefon kini ditukar melalui OTP WhatsApp (/api/profile/phone, migration 193) — lajur profiles.phone
 // dikunci untuk JWT. Nama & pilihan promosi masih disimpan terus.
+// Migration 194: status "Disahkan" ikut profiles.phone_verified_at. Nombor semasa yang belum disahkan boleh disahkan
+// dengan aliran OTP yang sama (butang "Sahkan nombor"). Lajur belum wujud (undefined) → dianggap disahkan.
 export function ProfileForm({ profile }: { profile: Profile }) {
   const [loading, setLoading] = useState(false)
   const router = useRouter()
@@ -26,6 +28,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
   }
 
   const phoneChanged = normalizePhone(form.phone) !== normalizePhone(profile.phone)
+  const phoneVerified = profile.phone_verified_at !== null
 
   async function sendCode(phone: string) {
     setOtpBusy(true)
@@ -46,9 +49,17 @@ export function ProfileForm({ profile }: { profile: Profile }) {
     const j = await res.json().catch(() => ({})) as { ok?: boolean; error?: string }
     setOtpBusy(false)
     if (!res.ok) { toast.error(j.error ?? 'Kod tidak sah'); return }
+    const sameAsSaved = normalizePhone(otp.phone) === normalizePhone(profile.phone)
     setOtp(null)
-    toast.success('Nombor telefon dikemaskini')
+    toast.success(sameAsSaved ? 'Nombor telefon disahkan' : 'Nombor telefon dikemaskini')
     router.refresh()
+  }
+
+  // Sahkan nombor SEMASA (belum disahkan) — guna aliran OTP yang sama seperti tukar nombor.
+  async function verifyCurrentPhone() {
+    if (!profile.phone) return
+    const started = await sendCode(profile.phone)
+    if (!started) router.refresh()
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -117,6 +128,27 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         )}
         {phoneChanged && !otp && form.phone && (
           <p className="text-xs text-gray-500 mt-1">Nombor baharu perlu disahkan dengan kod WhatsApp selepas anda tekan Simpan.</p>
+        )}
+        {!phoneChanged && !!profile.phone && (
+          phoneVerified ? (
+            <p className="flex items-center gap-1 text-xs text-gray-500 mt-1">
+              <CheckCircle2 className="h-3.5 w-3.5 text-gray-400" />
+              Disahkan
+            </p>
+          ) : (
+            <p className="text-xs text-gray-500 mt-1">
+              Belum disahkan
+              {!otp && (
+                <>
+                  {' · '}
+                  <button type="button" onClick={verifyCurrentPhone} disabled={otpBusy}
+                    className="font-semibold text-gray-700 underline underline-offset-2 disabled:opacity-50">
+                    {otpBusy ? 'Menghantar kod...' : 'Sahkan nombor'}
+                  </button>
+                </>
+              )}
+            </p>
+          )
         )}
       </div>
       {otp && (

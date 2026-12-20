@@ -742,7 +742,7 @@ export default function CheckoutPage() {
       // COD / pindahan bank — order dah muktamad tanpa langkah bayaran luar.
       clearCart()
       clearCheckoutDraft()
-      router.push(`/checkout/berjaya?pesanan=${data.order_number}`)
+      router.push(`/checkout/berjaya?pesanan=${data.order_number}&k=${encodeURIComponent(data.link_key ?? '')}`)
       return
     }
 

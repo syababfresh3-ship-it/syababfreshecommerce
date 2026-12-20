@@ -3,6 +3,7 @@
 // Tetapan insentif — Welcome Voucher + Kad Setia. Simpan ke app_settings.
 import { useState } from "react";
 import { Gift, Award, Check, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 
 interface Initial {
   wvEnabled: boolean; wvValue: string; wvMin: string;
@@ -45,14 +46,18 @@ export function IncentiveSettings({ initial }: { initial: Initial }) {
   }
   async function saveGroup(which: "wv" | "ks") {
     setBusy(which);
+    let ok: boolean;
     if (which === "wv") {
-      await saveSetting("welcome_voucher_value", String(Number(wvValue) || 5));
-      await saveSetting("welcome_voucher_min", String(Number(wvMin) || 30));
+      ok = (await saveSetting("welcome_voucher_value", String(Number(wvValue) || 5)))
+        && (await saveSetting("welcome_voucher_min", String(Number(wvMin) || 30)));
     } else {
-      await saveSetting("kad_setia_target", String(Number(ksTarget) || 9));
-      await saveSetting("kad_setia_reward", String(Number(ksReward) || 15.9));
+      ok = (await saveSetting("kad_setia_target", String(Number(ksTarget) || 9)))
+        && (await saveSetting("kad_setia_reward", String(Number(ksReward) || 15.9)));
     }
-    setBusy(""); setSaved(which); setTimeout(() => setSaved(""), 2000);
+    setBusy("");
+    // Tetapan insentif kini super admin sahaja (Fasa 2 keselamatan) — jangan tunjuk "Disimpan" bila pelayan menolak.
+    if (!ok) { toast.error("Gagal simpan. Tetapan insentif hanya boleh diubah oleh super admin."); return; }
+    setSaved(which); setTimeout(() => setSaved(""), 2000);
   }
 
   const inputCls = "w-24 border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm";

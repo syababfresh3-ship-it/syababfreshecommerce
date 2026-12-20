@@ -1,8 +1,9 @@
 // ============================================================
 // api/store/track-orders — jejak pesanan guest ikut no. telefon (read-only).
-// GET ?phone=<raw> → { orders: [{ id, order_number, status, total, created_at }] }
-// Identiti = telefon (model sama dgn /api/support/identify & /resit/[id]).
-// Pulang medan SELAMAT sahaja (tiada nama/email/alamat).
+// GET ?phone=<raw> → { orders: [{ order_number, status, total, created_at }] }
+// Tiada OTP → pulang medan TIDAK mengenal pasti sahaja (tiada nama/email/alamat).
+// Fasa 2 keselamatan (20 Dis 2026): `id` (UUID) DIBUANG — UUID membuka /resit & /invois
+// (alamat penuh), jadi tidak boleh bocor kepada sesiapa yang sekadar tahu no. telefon.
 // Had kadar sejagat (migration 133) — lookup tanpa auth ikut telefon.
 // ============================================================
 export const runtime = "nodejs";
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
   const admin = createAdminClient();
   const { data } = await admin
     .from("lp_guest_orders")
-    .select("id, order_number, status, total, created_at, phone")
+    .select("order_number, status, total, created_at, phone")
     .in("phone", variants)
     .order("created_at", { ascending: false })
     .limit(20);
@@ -38,7 +39,6 @@ export async function GET(req: NextRequest) {
   const orders = (data ?? [])
     .filter((o) => normalizePhone((o as { phone: string }).phone) === phoneNorm) // pengesahan ketat
     .map((o) => ({
-      id: o.id,
       order_number: o.order_number,
       status: o.status,
       total: o.total,

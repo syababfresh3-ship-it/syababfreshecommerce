@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { kurmaAbs } from '@/lib/kurma-host'
+import { orderLinkToken } from '@/lib/order-link-token'
 
 // Pembina purchase CHIP untuk Gift Studio (deposit / baki). Cermin corak
 // api/pay/[id] & lp order. reference = `gift:<id>:<kind>` supaya webhook kenal
@@ -24,6 +25,8 @@ export async function createGiftCheckout(order: {
   if (!(amountRM > 0)) return { error: 'Jumlah tidak sah' }
   const base = appUrl()
   const label = kind === 'deposit' ? 'Deposit' : 'Baki'
+  // ?k= token pautan pesanan (lib/order-link-token) — page berjaya papar butiran penuh hanya dengan token sah.
+  const k = orderLinkToken(order.id)
   const res = await fetch(`${CHIP_API_URL}/purchases/`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.CHIP_SECRET_KEY}`, 'Content-Type': 'application/json' },
@@ -32,9 +35,9 @@ export async function createGiftCheckout(order: {
       purchase: { currency: 'MYR', products: [{ name: `${label} — ${order.order_number}`, price: Math.round(amountRM * 100), quantity: 1 }], notes: order.order_number },
       brand_id: process.env.CHIP_BRAND_ID,
       reference: `gift:${order.id}:${kind}`,
-      success_redirect: kurmaAbs(`/berjaya/${order.order_number}`),
-      failure_redirect: kurmaAbs(`/berjaya/${order.order_number}?bayar=gagal`),
-      cancel_redirect: kurmaAbs(`/berjaya/${order.order_number}`),
+      success_redirect: kurmaAbs(`/berjaya/${order.order_number}?k=${k}`),
+      failure_redirect: kurmaAbs(`/berjaya/${order.order_number}?bayar=gagal&k=${k}`),
+      cancel_redirect: kurmaAbs(`/berjaya/${order.order_number}?k=${k}`),
       success_callback: `${base}/api/webhook/chip`,
       send_receipt: false,
     }),

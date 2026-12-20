@@ -4,6 +4,7 @@ import { rateLimitDb, clientIp } from '@/lib/rate-limit-db'
 import { sendAdminEmail } from '@/lib/zeptomail'
 import { quoteGift, depositFor, DEFAULT_DEPOSIT_PCT, type GiftCatalog, type GiftConfig } from '@/lib/gift'
 import { createGiftCheckout } from '@/lib/gift-chip'
+import { orderLinkToken } from '@/lib/order-link-token'
 
 // POST /api/kurma/order — cipta tempahan Gift Studio.
 // Body: { name, phone, email?, company?, address?, postcode?, delivery_method,
@@ -83,10 +84,13 @@ export async function POST(request: Request) {
   const { data: order, error } = await sb.from('gift_orders').insert(row).select('id, order_number').single()
   if (error || !order) return NextResponse.json({ error: error?.message ?? 'Gagal cipta tempahan' }, { status: 500 })
 
+  // Token pautan page berjaya (?k=) — tanpanya page hanya tunjuk status (Fasa 2 keselamatan, lib/order-link-token)
+  const linkKey = orderLinkToken(order.id)
+
   if (mode === 'deposit') {
     const res = await createGiftCheckout({ id: order.id, order_number: order.order_number, name, phone, email }, 'deposit', deposit)
     if ('error' in res) return NextResponse.json({ error: res.error }, { status: 502 })
-    return NextResponse.json({ ok: true, order_number: order.order_number, checkoutUrl: res.url, deposit, total })
+    return NextResponse.json({ ok: true, order_number: order.order_number, checkoutUrl: res.url, deposit, total, link_key: linkKey })
   }
 
   // Enquiry — beritahu admin
@@ -101,5 +105,5 @@ export async function POST(request: Request) {
       <p>Buka di admin → Gift Orders untuk sebut harga & key-in.</p>`,
   }).catch(() => {})
 
-  return NextResponse.json({ ok: true, order_number: order.order_number, mode: 'enquiry', total, deposit })
+  return NextResponse.json({ ok: true, order_number: order.order_number, mode: 'enquiry', total, deposit, link_key: linkKey })
 }

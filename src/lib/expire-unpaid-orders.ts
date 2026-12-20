@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { CHIP_METHODS } from '@/lib/chip-methods'
-import { confirmLpGuestOrder, confirmStorefrontOrder } from '@/lib/order-confirm'
+import { confirmLpGuestOrder, confirmStorefrontOrder, chipPaymentMatchesOrder, type ChipPurchaseLike } from '@/lib/order-confirm'
+import { releaseOrderHolds } from '@/lib/order-holds'
 
 // ============================================================
 // Auto-batal order ONLINE (CHIP: FPX / e-wallet / kad / DuitNow) yang masih belum dibayar selepas
@@ -17,8 +18,11 @@ import { confirmLpGuestOrder, confirmStorefrontOrder } from '@/lib/order-confirm
 //  • CHIP tak dapat dihubungi / status lain → langkau, cuba lagi larian esok. Tak pernah batal membuta
 //    (404/401 pun dilangkau — kunci CHIP salah akan pulangkan itu untuk SEMUA order).
 //  • Order tanpa purchase id: dibatal hanya jika tiada log webhook 'paid' yang sah untuknya.
-//  • Tiada stok / mata / promo untuk dipulangkan: order online hanya memotongnya bila bayaran disahkan
-//    (confirm*Order). Tiada notifikasi ke pelanggan.
+//  • Tiada stok untuk dipulangkan: order online hanya memotongnya bila bayaran disahkan (confirm*Order).
+//    Mata & guna promo yang DITEMPAH masa order dibuat (migration 194) dilepaskan via releaseOrderHolds.
+//    Tiada notifikasi ke pelanggan.
+//  • 'paid' di CHIP tetapi rujukan/amaun tak sepadan dengan pesanan (Fasa 2 keselamatan) → dilangkau, tidak
+//    disahkan & tidak dibatalkan (console.error untuk semakan staf).
 //  • Pelanggan bayar juga selepas dibatal (pautan CHIP 'overdue' masih boleh dibayar) → cron reconcile
 //    Pass 1c / Pass 2 buka semula & sahkan pada larian berikutnya.
 // ============================================================
@@ -48,14 +52,14 @@ export type ExpireSummary = { days: number; dryRun: boolean; lp: Bucket; storefr
 
 const bucket = (): Bucket => ({ total: 0, checked: 0, cancelled: 0, rescued: 0, skipped: 0, chip: {} })
 
-async function chipStatus(secret: string, purchaseId: string): Promise<string> {
+async function chipStatus(secret: string, purchaseId: string): Promise<{ key: string; purchase: ChipPurchaseLike | null }> {
   try {
     const r = await fetch(`${CHIP_API_URL}/purchases/${purchaseId}/`, { headers: { Authorization: `Bearer ${secret}` } })
-    if (!r.ok) return `http_${r.status}`
-    const p = await r.json()
-    return typeof p?.status === 'string' ? p.status : 'no_status'
+    if (!r.ok) return { key: `http_${r.status}`, purchase: null }
+    const p = (await r.json()) as ChipPurchaseLike | null
+    return { key: typeof p?.status === 'string' ? p.status : 'no_status', purchase: p }
   } catch {
-    return 'network_error'
+    return { key: 'network_error', purchase: null }
   }
 }
 
@@ -71,7 +75,7 @@ async function hasPaidWebhook(supabase: SupabaseClient, orderId: string): Promis
   return (data?.length ?? 0) > 0
 }
 
-type Row = { id: string; payment_ref: string | null }
+type Row = { id: string; payment_ref: string | null; order_number: string | null; total: number | string | null }
 type Verdict = 'cancel' | 'paid' | 'skip'
 
 async function judge(supabase: SupabaseClient, secret: string, row: Row, b: Bucket): Promise<{ verdict: Verdict; chipFailed: boolean }> {
@@ -79,9 +83,15 @@ async function judge(supabase: SupabaseClient, secret: string, row: Row, b: Buck
   let verdict: Verdict
   let chipFailed = false
   if (row.payment_ref) {
-    key = await chipStatus(secret, row.payment_ref)
+    const chip = await chipStatus(secret, row.payment_ref)
+    key = chip.key
     chipFailed = key.startsWith('http_') || key === 'network_error'
     verdict = key === 'paid' ? 'paid' : UNPAID_STATUSES.has(key) ? 'cancel' : 'skip'
+    // Fasa 2: purchase 'paid' mesti untuk pesanan ini & amaun cukup — jika tidak, jangan sahkan (dan jangan batal).
+    if (verdict === 'paid' && !chipPaymentMatchesOrder(chip.purchase, row, 'expire-unpaid')) {
+      key = 'paid_mismatch'
+      verdict = 'skip'
+    }
   } else {
     const paidLog = await hasPaidWebhook(supabase, row.id)
     key = paidLog ? 'no_ref_paid_log' : 'no_ref'
@@ -106,7 +116,7 @@ export async function expireUnpaidOnlineOrders(
     const b = summary.lp
     const { data: rows, count } = await supabase
       .from('lp_guest_orders')
-      .select('id, payment_ref', { count: 'exact' })
+      .select('id, payment_ref, order_number, total', { count: 'exact' })
       .eq('status', 'pending')
       .neq('payment_status', 'paid')
       .in('payment_method', CHIP_METHOD_LIST)
@@ -131,7 +141,10 @@ export async function expireUnpaidOnlineOrders(
         .update({ status: 'cancelled', updated_at: now })
         .eq('id', row.id).eq('status', 'pending').neq('payment_status', 'paid')
         .select('id')
-      if (done?.[0]) b.cancelled++
+      if (done?.[0]) {
+        b.cancelled++
+        await releaseOrderHolds(supabase, 'lp_guest', row.id)   // migration 194: pulang mata/promo ditempah. Idempoten.
+      }
     }
   }
 
@@ -140,7 +153,7 @@ export async function expireUnpaidOnlineOrders(
     const b = summary.storefront
     const { data: rows, count } = await supabase
       .from('orders')
-      .select('id, payment_ref', { count: 'exact' })
+      .select('id, payment_ref, order_number, total', { count: 'exact' })
       .eq('status', 'pending')
       .eq('payment_status', 'unpaid')
       .in('payment_method', CHIP_METHOD_LIST)
@@ -166,7 +179,10 @@ export async function expireUnpaidOnlineOrders(
         .update({ status: 'cancelled', payment_status: 'failed', updated_at: now })
         .eq('id', row.id).eq('status', 'pending').eq('payment_status', 'unpaid')
         .select('id')
-      if (done?.[0]) b.cancelled++
+      if (done?.[0]) {
+        b.cancelled++
+        await releaseOrderHolds(supabase, 'order', row.id)   // migration 194: pulang mata/promo ditempah. Idempoten.
+      }
     }
   }
 

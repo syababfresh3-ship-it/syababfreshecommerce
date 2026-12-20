@@ -2,7 +2,8 @@ export const dynamic = 'force-dynamic'
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { CHIP_METHODS } from '@/lib/chip-methods'
-import { confirmLpGuestOrder, confirmStorefrontOrder } from '@/lib/order-confirm'
+import { confirmLpGuestOrder, confirmStorefrontOrder, chipPaymentMatchesOrder, type ChipPurchaseLike } from '@/lib/order-confirm'
+import { releaseOrderHolds } from '@/lib/order-holds'
 import { stampHeartbeat } from '@/lib/cron-heartbeat'
 import { expireUnpaidOnlineOrders, type ExpireSummary } from '@/lib/expire-unpaid-orders'
 
@@ -27,6 +28,9 @@ const FAILED_STATUSES = ['cancelled', 'expired']
 //   3) Auto-batal order online yang masih tak dibayar selepas 7 hari (lib/expire-unpaid-orders) —
 //      dijalankan SELEPAS pass 1–2 supaya apa-apa yang sebenarnya dah bayar disahkan dahulu.
 //      `?only=expire` = Pass 3 sahaja · `?dry=1` = Pass 3 lapor tanpa menulis (semakan manual).
+// Fasa 2 keselamatan (20 Dis 2026): purchase 'paid' disahkan HANYA jika rujukannya = id pesanan dan amaun ≥ total
+// pesanan (chipPaymentMatchesOrder) — tidak sepadan → dilangkau & console.error. Pesanan yang dibatalkan di sini
+// melepaskan mata/promo yang ditempah masa order dibuat (releaseOrderHolds, migration 194).
 // Authorize via `Authorization: Bearer ${CRON_SECRET}` (Vercel Cron sends this).
 export async function GET(req: Request) {
   const auth = req.headers.get('authorization')
@@ -47,18 +51,19 @@ export async function GET(req: Request) {
   const windowStart = new Date(Date.now() - 14 * 864e5).toISOString()
   const minAge = new Date(Date.now() - 2 * 60 * 1000).toISOString()
 
-  async function chipStatus(purchaseId: string): Promise<string | null> {
+  // Purchase penuh (bukan status sahaja) — rujukan & amaun diperlukan untuk semakan sebelum sahkan.
+  async function chipPurchase(purchaseId: string): Promise<ChipPurchaseLike | null> {
     try {
       const r = await fetch(`${CHIP_API_URL}/purchases/${purchaseId}/`, {
         headers: { Authorization: `Bearer ${secret}` },
       })
       if (!r.ok) return null
-      const p = await r.json()
-      return p?.status ?? null
+      return (await r.json()) as ChipPurchaseLike | null
     } catch {
       return null
     }
   }
+  const statusOf = (p: ChipPurchaseLike | null): string | null => (typeof p?.status === 'string' ? p.status : null)
 
   const summary = {
     lp: { checked: 0, confirmed: 0, cancelled: 0, recovered: 0 },
@@ -69,7 +74,7 @@ export async function GET(req: Request) {
   // ── Pass 1a: LP guest orders with a stored purchase id ──────────────
   const { data: lpRows } = await supabase
     .from('lp_guest_orders')
-    .select('id, payment_ref')
+    .select('id, payment_ref, order_number, total')
     .eq('status', 'pending')
     .in('payment_method', CHIP_METHOD_LIST)
     .not('payment_ref', 'is', null)
@@ -79,12 +84,15 @@ export async function GET(req: Request) {
 
   for (const row of lpRows ?? []) {
     summary.lp.checked++
-    const status = await chipStatus(row.payment_ref as string)
+    const p = await chipPurchase(row.payment_ref as string)
+    const status = statusOf(p)
     if (status === 'paid') {
+      if (!chipPaymentMatchesOrder(p, row, 'reconcile')) continue
       const r = await confirmLpGuestOrder(supabase, row.id)
       if (r === 'confirmed') summary.lp.confirmed++
     } else if (status && FAILED_STATUSES.includes(status)) {
-      await supabase.from('lp_guest_orders').update({ status: 'cancelled' }).eq('id', row.id).eq('status', 'pending')
+      const { data: done } = await supabase.from('lp_guest_orders').update({ status: 'cancelled' }).eq('id', row.id).eq('status', 'pending').select('id')
+      if (done?.[0]) await releaseOrderHolds(supabase, 'lp_guest', row.id)
       summary.lp.cancelled++
     }
   }
@@ -92,7 +100,7 @@ export async function GET(req: Request) {
   // ── Pass 1b: storefront orders with a stored purchase id ────────────
   const { data: ordRows } = await supabase
     .from('orders')
-    .select('id, payment_ref')
+    .select('id, payment_ref, order_number, total')
     .eq('payment_status', 'unpaid')
     .in('payment_method', CHIP_METHOD_LIST)
     .not('payment_ref', 'is', null)
@@ -102,14 +110,18 @@ export async function GET(req: Request) {
 
   for (const row of ordRows ?? []) {
     summary.storefront.checked++
-    const status = await chipStatus(row.payment_ref as string)
+    const p = await chipPurchase(row.payment_ref as string)
+    const status = statusOf(p)
     if (status === 'paid') {
+      if (!chipPaymentMatchesOrder(p, row, 'reconcile')) continue
       const r = await confirmStorefrontOrder(supabase, row.id)
       if (r === 'confirmed') summary.storefront.confirmed++
     } else if (status && FAILED_STATUSES.includes(status)) {
-      await supabase.from('orders')
+      const { data: done } = await supabase.from('orders')
         .update({ status: 'cancelled', payment_status: 'failed' })
         .eq('id', row.id).eq('payment_status', 'unpaid')
+        .select('id')
+      if (done?.[0]) await releaseOrderHolds(supabase, 'order', row.id)
       summary.storefront.cancelled++
     }
   }
@@ -122,7 +134,7 @@ export async function GET(req: Request) {
   // re-open + confirm penuh (loyalty/email via confirm*Order).
   const { data: lpCancelled } = await supabase
     .from('lp_guest_orders')
-    .select('id, payment_ref')
+    .select('id, payment_ref, order_number, total')
     .eq('status', 'cancelled')
     .neq('payment_status', 'paid')
     .in('payment_method', CHIP_METHOD_LIST)
@@ -132,8 +144,9 @@ export async function GET(req: Request) {
     .limit(200)
 
   for (const row of lpCancelled ?? []) {
-    const status = await chipStatus(row.payment_ref as string)
-    if (status === 'paid') {
+    const p = await chipPurchase(row.payment_ref as string)
+    if (statusOf(p) === 'paid') {
+      if (!chipPaymentMatchesOrder(p, row, 'reconcile')) continue
       // Re-open pending supaya confirmLpGuestOrder (guard status='pending') boleh confirm penuh.
       await supabase.from('lp_guest_orders').update({ status: 'pending' }).eq('id', row.id).eq('status', 'cancelled')
       const r = await confirmLpGuestOrder(supabase, row.id)
@@ -143,7 +156,7 @@ export async function GET(req: Request) {
 
   const { data: ordCancelled } = await supabase
     .from('orders')
-    .select('id, payment_ref')
+    .select('id, payment_ref, order_number, total')
     .eq('status', 'cancelled')
     .neq('payment_status', 'paid')
     .in('payment_method', CHIP_METHOD_LIST)
@@ -153,8 +166,9 @@ export async function GET(req: Request) {
     .limit(200)
 
   for (const row of ordCancelled ?? []) {
-    const status = await chipStatus(row.payment_ref as string)
-    if (status === 'paid') {
+    const p = await chipPurchase(row.payment_ref as string)
+    if (statusOf(p) === 'paid') {
+      if (!chipPaymentMatchesOrder(p, row, 'reconcile')) continue
       // Set semula unpaid supaya confirmStorefrontOrder (guard payment_status='unpaid') boleh confirm.
       await supabase.from('orders').update({ payment_status: 'unpaid' }).eq('id', row.id).eq('status', 'cancelled')
       const r = await confirmStorefrontOrder(supabase, row.id)
@@ -187,14 +201,16 @@ export async function GET(req: Request) {
     // Only do work if the order is still unconfirmed — cheap DB check first.
     const { data: ord } = await supabase
       .from('orders')
-      .select('id, payment_ref, payment_status, status')
+      .select('id, order_number, total, payment_ref, payment_status, status')
       .eq('id', ref)
       .maybeSingle()
 
     if (ord) {
       if (ord.payment_status === 'paid') continue
       summary.replay.scanned++
-      if (await chipStatus(chipId) !== 'paid') continue
+      const p = await chipPurchase(chipId)
+      if (statusOf(p) !== 'paid') continue
+      if (!chipPaymentMatchesOrder(p, ord, 'reconcile-replay')) continue
       if (!ord.payment_ref) await supabase.from('orders').update({ payment_ref: chipId }).eq('id', ref)
       // Dibatal sebagai tak-berbayar (auto-luput 7 hari / expired → 'failed') tapi pelanggan bayar juga:
       // set semula 'unpaid' supaya confirmStorefrontOrder (guard payment_status='unpaid') boleh sahkan.
@@ -209,7 +225,7 @@ export async function GET(req: Request) {
 
     const { data: lp } = await supabase
       .from('lp_guest_orders')
-      .select('id, payment_ref, status, payment_status')
+      .select('id, order_number, total, payment_ref, status, payment_status')
       .eq('id', ref)
       .maybeSingle()
     if (lp) {
@@ -218,7 +234,9 @@ export async function GET(req: Request) {
       const revivable = lp.status === 'cancelled' && lp.payment_status !== 'paid' && lp.payment_status !== 'refunded'
       if (lp.status !== 'pending' && !revivable) continue
       summary.replay.scanned++
-      if (await chipStatus(chipId) !== 'paid') continue
+      const p = await chipPurchase(chipId)
+      if (statusOf(p) !== 'paid') continue
+      if (!chipPaymentMatchesOrder(p, lp, 'reconcile-replay')) continue
       if (!lp.payment_ref) await supabase.from('lp_guest_orders').update({ payment_ref: chipId }).eq('id', ref)
       // Buka semula ke pending supaya confirmLpGuestOrder (guard status='pending') sahkan penuh — sama dgn Pass 1c.
       if (revivable) await supabase.from('lp_guest_orders').update({ status: 'pending' }).eq('id', ref).eq('status', 'cancelled')

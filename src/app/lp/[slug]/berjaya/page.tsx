@@ -4,18 +4,33 @@ import Link from 'next/link'
 import type { Metadata } from 'next'
 import { LpPaymentVerifier } from './lp-payment-verifier'
 import { CodNotice } from '@/components/store/cod-notice'
+import { verifyOrderLinkToken } from '@/lib/order-link-token'
 
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = { title: 'Pembayaran Berjaya — SyababFresh' }
 
-type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ pesanan?: string }> }
+type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ pesanan?: string; k?: string }> }
 // Bentuk item dalam lp_guest_orders.items (jsonb) / lajur legasi — untuk lint & pixel.
 type LpOrderItem = { product_id?: string | null; product_name?: string | null; variant_name?: string | null; quantity: number; unit_price: number | string }
 
+// Status umum untuk view tanpa token — tiada nama/telefon/item/jumlah/UUID.
+function statusUmum(o: { status?: unknown; payment_status?: unknown }, online: boolean): { title: string; line: string } {
+  const s = String(o.status ?? '')
+  if (s === 'cancelled') return { title: 'Pesanan Dibatalkan', line: 'Pesanan ini telah dibatalkan.' }
+  if (s === 'refunded') return { title: 'Pesanan Dibayar Balik', line: 'Bayaran pesanan ini telah dikembalikan.' }
+  if (s === 'delivered') return { title: 'Pesanan Selesai', line: 'Pesanan telah dihantar.' }
+  if (s === 'delivering') return { title: 'Dalam Penghantaran', line: 'Pesanan sedang dalam penghantaran.' }
+  if (o.payment_status === 'paid' || (online && ['confirmed', 'preparing'].includes(s))) {
+    return { title: 'Pembayaran Diterima', line: 'Bayaran diterima. Pesanan sedang diproses.' }
+  }
+  if (online && s === 'pending') return { title: 'Menunggu Pengesahan', line: 'Bayaran sedang disahkan.' }
+  return { title: 'Pesanan Diterima', line: 'Pesanan anda sedang diproses.' }
+}
+
 export default async function ThankYouPage({ params, searchParams }: Props) {
   const { slug } = await params
-  const { pesanan } = await searchParams
+  const { pesanan, k } = await searchParams
 
   const supabase = createAdminClient()
 
@@ -43,6 +58,50 @@ export default async function ThankYouPage({ params, searchParams }: Props) {
     order = r.data ?? null
   }
 
+  // Fasa 2 keselamatan (20 Dis 2026): nombor pesanan berturutan boleh diteka → nama/telefon/item/
+  // UUID (→ /resit) HANYA dipapar bila ?k= sah (pautan terus selepas checkout / redirect CHIP).
+  // Tanpa token sah → nombor pesanan + status umum sahaja. Pulang awal di sini supaya claim
+  // pixel_purchase_at, Pixel Purchase & LpPaymentVerifier (UUID) tidak dicapai langsung.
+  const ok = !!order && verifyOrderLinkToken(order.id, k)
+  if (order && !ok) {
+    const st = statusUmum(order, ['fpx', 'ewallet'].includes(order.payment_method))
+    return (
+      <div style={{ minHeight: '100vh', background: '#fafafa', fontFamily: "'DM Sans', sans-serif" }}>
+        <header style={{ background: '#fff', borderBottom: '1px solid #e5e7eb', padding: '14px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', maxWidth: 480, margin: '0 auto' }}>
+          <Link href="/" style={{ fontWeight: 900, fontSize: 18, color: '#16a34a', textDecoration: 'none' }}>SyababFresh</Link>
+          <Link href={`/lp/${slug}`} style={{ fontSize: 13, color: '#6b7280', textDecoration: 'none' }}>← Kembali</Link>
+        </header>
+
+        <div style={{ maxWidth: 480, margin: '0 auto', padding: '32px 20px 80px' }}>
+          <div style={{ borderRadius: 20, overflow: 'hidden', boxShadow: '0 8px 40px rgba(0,0,0,0.10)', marginBottom: 20 }}>
+            <div style={{ background: 'linear-gradient(135deg, #9C0F30 0%, #BE1540 100%)', padding: '36px 24px', textAlign: 'center' }}>
+              <p style={{ fontFamily: "'DM Serif Display', serif", fontSize: 26, color: '#fff', marginBottom: 6 }}>{st.title}</p>
+              <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.75)' }}>{st.line}</p>
+            </div>
+
+            <div style={{ background: '#fff', padding: '24px 20px' }}>
+              <div style={{ background: '#fef2f2', borderRadius: 14, padding: 16, marginBottom: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 8, color: '#6b7280' }}>
+                  <span>No. Pesanan</span>
+                  <span style={{ fontWeight: 900, fontFamily: 'monospace', color: '#9C0F30', fontSize: 14 }}>{order.order_number}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#6b7280' }}>
+                  <span>Status</span>
+                  <span style={{ fontWeight: 700, color: '#111' }}>{st.title}</span>
+                </div>
+              </div>
+              <p style={{ fontSize: 13, color: '#6b7280', textAlign: 'center', lineHeight: 1.6 }}>Butiran penuh dihantar ke emel / WhatsApp anda.</p>
+            </div>
+          </div>
+
+          <Link href={`/lp/${slug}`} style={{ display: 'block', textAlign: 'center', fontSize: 14, color: '#9ca3af', textDecoration: 'none', padding: '12px' }}>
+            ← Kembali ke halaman produk
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
   const items: LpOrderItem[] = Array.isArray(order?.items) && order.items.length > 0
     ? order.items
     : order ? [{ product_name: order.product_name, variant_name: order.variant_name, quantity: order.quantity, unit_price: order.unit_price }]
@@ -60,7 +119,7 @@ export default async function ThankYouPage({ params, searchParams }: Props) {
   const pixelId = String(page.meta_pixel_id ?? '').replace(/[^0-9]/g, '')
   const isPaid = !!order && (order.payment_status === 'paid' || ['confirmed', 'delivering', 'delivered'].includes(String(order.status)))
   let firePixel = false
-  if (order && pixelId) {
+  if (ok && pixelId) {   // ok ⇒ order wujud & token sah (view tanpa token sudah pulang awal di atas)
     if (!pixelFlagSupported) firePixel = true
     else if (isPaid && !order.pixel_purchase_at) {
       const { data: claimed } = await supabase
@@ -90,7 +149,7 @@ export default async function ThankYouPage({ params, searchParams }: Props) {
   return (
     <div style={{ minHeight: '100vh', background: '#fafafa', fontFamily: "'DM Sans', sans-serif" }}>
       {/* Confirm FPX payment directly with CHIP if the webhook hasn't landed yet */}
-      {order && order.status === 'pending' && ['fpx', 'ewallet'].includes(order.payment_method) && (
+      {ok && order.status === 'pending' && ['fpx', 'ewallet'].includes(order.payment_method) && (
         <LpPaymentVerifier orderId={order.id} />
       )}
 

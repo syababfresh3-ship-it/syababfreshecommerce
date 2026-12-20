@@ -14,9 +14,18 @@ import { isCodBlocked, COD_BLOCKED_MSG } from '@/lib/cod-block'
 import { normalizePhone } from '@/lib/phone'
 import { quoteDelivery } from '@/lib/delivery-quote'
 import { isShippingOption, type ShippingOption } from '@/lib/delivery-quote-core'
+import { reservePoints, claimPromo, releaseOrderHolds } from '@/lib/order-holds'
 
 // PostgREST bila kolum belum wujud (migration 185 shipping_option belum dijalankan)
 const MISSING_COLUMN = new Set(['42703', 'PGRST204'])
+
+// Tulis bendera tempahan Fasa 2 (migration 194) pada pesanan. Gagal (cth. lajur belum wujud 42703/PGRST204) → false;
+// pemanggil pulangkan tempahan itu supaya laluan lama (finalize / pengesahan / kelulusan) berjalan seperti dulu.
+async function markHold(sb: ReturnType<typeof createAdminClient>, orderId: string, col: 'points_reserved_at' | 'promo_claimed_at'): Promise<boolean> {
+  const { error } = await sb.from('orders').update({ [col]: new Date().toISOString() }).eq('id', orderId)
+  if (error && !MISSING_COLUMN.has(error.code ?? '')) console.error(`[orders] bendera ${col} gagal:`, error.message)
+  return !error
+}
 
 interface CartItem {
   product_id: string
@@ -62,6 +71,12 @@ export async function POST(request: Request) {
   if (!payment_method || typeof payment_method !== 'string') return NextResponse.json({ error: 'Kaedah bayaran diperlukan' }, { status: 400 })
   const VALID_PAYMENT_METHODS = ['fpx', 'fpx_b2b', 'card', 'duitnow', 'shopee_pay', 'ewallet', 'cod', 'bank_transfer']
   if (!VALID_PAYMENT_METHODS.includes(payment_method)) return NextResponse.json({ error: 'Kaedah bayaran tidak sah' }, { status: 400 })
+  // Kaedah mesti AKTIF di admin › Payments (payment_methods). Dulu hanya senarai statik di atas disemak → POST terus
+  // boleh pilih kaedah yang dimatikan (cth. bank_transfer). Jadual/baris tiada → benarkan (toleran).
+  {
+    const { data: pm } = await createAdminClient().from('payment_methods').select('is_active').eq('id', payment_method).maybeSingle()
+    if (pm && pm.is_active === false) return NextResponse.json({ error: 'Kaedah bayaran ini tidak tersedia.' }, { status: 400 })
+  }
   // Senarai sekat COD (174): nombor/alamat yang pernah menolak COD → 403 (sebelum OTP)
   if (payment_method === 'cod') {
     const blk = await isCodBlocked(createAdminClient(), { phone: (() => { const l0 = String(delivery_address).split('\n')[0]; const si = l0.indexOf(' | '); return si > 0 ? l0.substring(si + 3).trim() : '' })(), address: String(delivery_address), postcode: typeof postcode === 'string' ? postcode : null })
@@ -358,6 +373,51 @@ export async function POST(request: Request) {
     // Rollback order if items fail
     await supabase.from('orders').delete().eq('id', order.id)
     return NextResponse.json({ error: 'Gagal simpan item pesanan' }, { status: 500 })
+  }
+
+  // ── Tempahan atomik promo & mata (Fasa 2 keselamatan, migration 194 — lib/order-holds) ──
+  // Dulu guna promo & mata hanya ditolak kemudian (finalize / pengesahan bayaran / kelulusan) → kod max_uses=1 boleh
+  // dipakai berkali-kali & baki mata sama boleh dibelanja pada beberapa pesanan serentak. Kini dituntut SEKARANG secara
+  // atomik (promo dulu, kemudian mata); bendera promo_claimed_at / points_reserved_at memberitahu laluan lama supaya
+  // tidak tolak dua kali. 'unsupported' (migration 194 belum dijalankan) → kelakuan lama, tiada bendera.
+  {
+    const orderId: string = order.id
+    const rollbackOrder = async () => {
+      await releaseOrderHolds(supabase, 'order', orderId)   // pulangkan guna promo yang sudah dituntut (idempoten)
+      await supabase.from('order_items').delete().eq('order_id', orderId)
+      await supabase.from('orders').delete().eq('id', orderId)
+    }
+    if (appliedPromo) {
+      const claim = await claimPromo(supabase, appliedPromo.id)
+      if (claim === 'exhausted') {
+        await rollbackOrder()
+        return NextResponse.json({ error: 'Kod promo ini sudah habis digunakan.' }, { status: 400 })
+      }
+      // Bendera tak tertulis → pulangkan guna itu; laluan lama naikkan kiraan seperti dulu
+      if (claim === 'ok' && !(await markHold(supabase, orderId, 'promo_claimed_at'))) {
+        await supabase.rpc('release_promo_use', { p_promo: appliedPromo.id })
+      }
+    }
+    if (pointsUsed > 0) {
+      const hold = await reservePoints(supabase, user.id, pointsUsed)
+      if (hold === 'insufficient') {
+        await rollbackOrder()
+        return NextResponse.json({ error: 'Mata tidak mencukupi. Muat semula dan cuba lagi.' }, { status: 400 })
+      }
+      if (hold === 'ok') {
+        // Lejar dalam format yang dikenali reverseOrderLoyalty (order_id = pesanan ini)
+        const { data: led, error: ledErr } = await supabase.from('loyalty_transactions').insert({
+          user_id: user.id, order_id: orderId, points: -pointsUsed, type: 'redeem',
+          description: `Redeem ${pointsUsed} mata untuk ${order.order_number}`,
+        }).select('id').single()
+        const reserved = !ledErr && !!led && await markHold(supabase, orderId, 'points_reserved_at')
+        if (!reserved) {
+          // Lejar / bendera gagal → pulangkan baki; laluan lama tolak seperti dulu (tiada tolak dua kali)
+          if (led) await supabase.from('loyalty_transactions').delete().eq('id', led.id)
+          await supabase.rpc('increment_points', { uid: user.id, pts: pointsUsed })
+        }
+      }
+    }
   }
 
   // Cap attribution affiliate (migration 139/165) — tak patah flow jika gagal. Telefon penerima (baris

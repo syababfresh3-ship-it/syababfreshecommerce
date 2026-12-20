@@ -9,6 +9,8 @@ import { deductLpOrderStock } from '@/lib/stock'
 import { sendOrderConfirmationEmail } from '@/lib/zeptomail'
 import { canTransition, transitionError } from '@/lib/order-status'
 import { sendCapiPurchase } from '@/lib/meta-capi'
+import { getOrderHoldState } from '@/lib/order-confirm'
+import { releaseOrderHolds } from '@/lib/order-holds'
 import { NextResponse } from 'next/server'
 
 export async function GET(request: Request) {
@@ -59,8 +61,9 @@ export async function PATCH(request: Request) {
 
   // ── Kelulusan COD dari LP (migration 132) ─────────────────────────
   // Order COD masuk sebagai menunggu kelulusan: stok, mata, kiraan promo dan
-  // e-mel pengesahan semuanya DITANGGUH sampai di sini. Tolak = tiada apa yang
-  // perlu dipulangkan kerana tiada apa yang pernah ditolak.
+  // e-mel pengesahan semuanya DITANGGUH sampai di sini. Tolak = tiada stok untuk
+  // dipulangkan; mata & guna promo yang ditempah masa order dibuat (migration 194)
+  // dilepaskan melalui releaseOrderHolds.
   if (action === 'approve' || action === 'reject') {
     const { data: o, error: loadErr } = await supabase!
       .from('lp_guest_orders')
@@ -81,6 +84,8 @@ export async function PATCH(request: Request) {
       // di admin/orders/[id]). Cron affiliate menyapu kemudian, tapi dashboard affiliate tak patut tunjuk
       // "Awaiting delivery" sementara itu. Best-effort. supabase = klien service-role dari requireAdmin.
       await reverseAffiliateAttributions(supabase!, id, 'lp_guest', 'cancelled').catch(() => {})
+      // Fasa 2 (migration 194): mata & guna promo kini ditempah masa order dibuat → pulangkan. Idempoten.
+      await releaseOrderHolds(supabase!, 'lp_guest', id)
       return NextResponse.json({ ok: true, action: 'reject' })
     }
 
@@ -88,10 +93,12 @@ export async function PATCH(request: Request) {
     // (sama dengan kelakuan kelulusan order ahli; admin hubungi pelanggan).
     const stockResult = await deductLpOrderStock(supabase!, id)
 
-    if (o.promo_code_id) {
+    // Fasa 2 (migration 194): mata/promo yang sudah ditempah masa order dibuat TIDAK ditolak/dikira semula.
+    const holds = await getOrderHoldState(supabase!, 'lp_guest', id)
+    if (o.promo_code_id && !holds.promoHeld) {
       await supabase!.rpc('increment_promo_uses', { promo_id: o.promo_code_id })
     }
-    if (Number(o.points_used) > 0 && o.user_id) {
+    if (Number(o.points_used) > 0 && o.user_id && !holds.pointsHeld) {
       await supabase!.from('loyalty_transactions').insert({
         user_id: o.user_id, order_id: null, points: -Number(o.points_used), type: 'redeem',
         description: `Redeem ${o.points_used} mata untuk LP ${o.order_number}`,
@@ -233,7 +240,10 @@ export async function PATCH(request: Request) {
       else { await reverseLpLoyalty(admin, lp).catch(() => {}); await reverseAffiliateAttributions(admin, id, 'lp_guest', status === 'cancelled' ? 'cancelled' : 'refunded').catch(() => {}) }
     }
     // Audit §4/§0.7: cancel pulangkan stok yang dipotong (sekali sahaja, stock_restored_at)
-    if (status === 'cancelled' && prevStatus !== 'cancelled') await restoreLpOrderStock(admin, id)
+    if (status === 'cancelled' && prevStatus !== 'cancelled') {
+      await restoreLpOrderStock(admin, id)
+      await releaseOrderHolds(admin, 'lp_guest', id)   // migration 194: lepaskan guna promo dituntut (mata dipulang di atas). Idempoten.
+    }
   } else if (status === undefined && (payment_status === 'paid' || payment_status === 'refunded')) {
     // Audit affiliate 17 Dis 2026 #1/#3: bayaran diubah TANPA menukar status order.
     //   paid     → kalau order sudah delivered: mata (awardLpLoyalty) + komisen dijadualkan — semua idempotent

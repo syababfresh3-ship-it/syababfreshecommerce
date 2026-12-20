@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendCapiPurchase } from '@/lib/meta-capi'
+import { getOrderHoldState } from '@/lib/order-confirm'
+import { releaseOrderHolds } from '@/lib/order-holds'
 
 // POST /api/orders/[id]/finalize
 // Deducts inventory + loyalty points + promo uses for COD/bank_transfer orders.
@@ -76,6 +78,8 @@ export async function POST(
     await supabase.from('orders')
       .update({ status: 'cancelled', admin_notes: `Stok tidak mencukupi: ${oversold.map((i: any) => i.product_id).join(', ')}` })
       .eq('id', orderId)
+    // Fasa 2 (migration 194): pulangkan mata ditempah & guna promo dituntut masa order dibuat. Idempoten.
+    await releaseOrderHolds(supabase, 'order', orderId)
     return NextResponse.json(
       { error: `Stok tidak mencukupi untuk ${oversold.length} item. Pesanan dibatalkan.` },
       { status: 409 }
@@ -92,9 +96,12 @@ export async function POST(
     .eq('id', user.id)
     .single()
 
+  // Fasa 2 (migration 194): mata/promo yang sudah ditempah masa order dibuat TIDAK ditolak/dikira semula.
+  const holds = await getOrderHoldState(supabase, 'order', orderId)
+
   // Redeem deduction happens now (at order placement) so points can't be double-spent.
   // Earned points + spend are awarded on delivery (see admin orders PATCH → 'delivered').
-  if (pointsUsed > 0) {
+  if (pointsUsed > 0 && !holds.pointsHeld) {
     await supabase.from('loyalty_transactions').insert({
       user_id: user.id, order_id: orderId,
       points: -pointsUsed, type: 'redeem',
@@ -104,7 +111,7 @@ export async function POST(
   }
 
   // ── Promo usage ──────────────────────────────────────────────────
-  if (order.promo_code_id) {
+  if (order.promo_code_id && !holds.promoHeld) {
     await supabase.rpc('increment_promo_uses', { promo_id: order.promo_code_id })
   }
 

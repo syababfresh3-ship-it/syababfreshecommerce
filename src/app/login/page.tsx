@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import { safeRedirectPath } from '@/lib/safe-redirect'
 import { toast } from 'sonner'
 import { Loader2 } from 'lucide-react'
 import { Suspense } from 'react'
@@ -22,7 +23,9 @@ function GoogleIcon() {
 function LoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const redirect = searchParams.get('redirect') ?? '/'
+  // Fasa 2 keselamatan: hanya laluan relatif dalam laman sendiri (elak open redirect ?redirect=https://evil.com / /\evil.com).
+  // Nilai bersih ini dipakai untuk router.push DAN ?next= OAuth.
+  const redirect = safeRedirectPath(searchParams.get('redirect'), '/')
   // /auth/callback → ?error=invalid_link bila kod tak boleh ditukar (pautan luput / dibuka di peranti lain).
   const authError = searchParams.get('error')
 

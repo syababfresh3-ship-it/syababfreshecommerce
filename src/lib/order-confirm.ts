@@ -23,6 +23,103 @@ export function normalizeChipPem(raw: string | null | undefined): string | null 
 
 type ConfirmResult = 'confirmed' | 'already' | 'notfound'
 
+// ── Fasa 2 keselamatan (20 Dis 2026, migration 194) ─────────────────────────────────────────────────────
+// (a) Tempahan mata & guna promo. Kini ditempah secara atomik masa pesanan DIBUAT (lib/order-holds) dan pesanan
+//     ditanda points_reserved_at / promo_claimed_at. Semua laluan lama yang tolak mata / tambah guna promo (sahkan
+//     bayaran di sini, /finalize, lib/order-approval, kelulusan LP admin) MESTI langkau bila tempahan masih
+//     dipegang — jika tidak, baki ditolak dua kali. Tempahan yang SUDAH dilepaskan (pesanan dibatal →
+//     releaseOrderHolds) tetapi pesanan dibuka semula & disahkan (reconcile Pass 1c / 2: bayar selepas batal) →
+//     kira seperti dulu. Lajur belum wujud (194 belum dijalankan) → tiada tempahan = kelakuan lama.
+export type OrderHoldState = { pointsHeld: boolean; promoHeld: boolean }
+
+type DbErr = { code?: string; message?: string } | null | undefined
+const isMissingColumn = (e: DbErr) =>
+  !!e && (e.code === '42703' || e.code === 'PGRST204' || /does not exist|Could not find/i.test(e.message ?? ''))
+
+export async function getOrderHoldState(
+  supabase: SupabaseClient,
+  source: 'order' | 'lp_guest',
+  orderId: string,
+): Promise<OrderHoldState> {
+  const none: OrderHoldState = { pointsHeld: false, promoHeld: false }
+  const { data, error } = await supabase
+    .from(source === 'order' ? 'orders' : 'lp_guest_orders')
+    .select('order_number, points_reserved_at, promo_claimed_at, promo_released_at')
+    .eq('id', orderId)
+    .maybeSingle()
+  if (error) {
+    if (!isMissingColumn(error)) console.error('[order-confirm] baca bendera tempahan gagal:', error.message)
+    return none
+  }
+  const row = data as { order_number: string | null; points_reserved_at: string | null; promo_claimed_at: string | null; promo_released_at: string | null } | null
+  if (!row) return none
+  const promoHeld = !!row.promo_claimed_at && !row.promo_released_at
+  let pointsHeld = false
+  if (row.points_reserved_at) {
+    // Sudah dipulangkan? Penanda pembalikan sama seperti reverseOrderLoyalty / reverseLpLoyalty (lib/loyalty-reverse).
+    const { data: rev } = source === 'order'
+      ? await supabase.from('loyalty_transactions').select('id').eq('order_id', orderId).eq('type', 'adjustment').like('description', 'Refund %').limit(1)
+      : await supabase.from('loyalty_transactions').select('id').ilike('description', `Refund LP ${row.order_number}%`).limit(1)
+    pointsHeld = !(rev && rev.length)
+  }
+  return { pointsHeld, promoHeld }
+}
+
+// (b) Semakan purchase CHIP sebelum pesanan disahkan. Dulu status 'paid' sahaja dipercayai — purchase dengan
+//     rujukan pesanan lain, atau amaun kurang daripada jumlah pesanan (cth. purchase lama sebelum total diubah),
+//     tetap mengesahkan pesanan. Terlebih bayar DIBENARKAN: purchase lama dicipta dari harga item (sebelum
+//     pembetulan 20 Dis 2026) → lebih tinggi daripada total. Bayaran gift (deposit/baki) TIDAK melalui semakan ini.
+export type ChipPurchaseLike = {
+  id?: unknown
+  reference?: unknown
+  status?: unknown
+  purchase?: { total?: unknown } | null
+  payment?: { amount?: unknown } | null
+}
+
+const toCents = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
+  return Number.isFinite(n) ? n : null
+}
+
+/** Amaun purchase CHIP dalam sen: purchase.total (amaun yang dicaj), jika tiada payment.amount. null = tidak diketahui. */
+export function chipPaidCents(p: ChipPurchaseLike | null | undefined): number | null {
+  return toCents(p?.purchase?.total) ?? toCents(p?.payment?.amount)
+}
+
+/** true jika purchase CHIP (status paid) memang untuk pesanan ini & amaunnya cukup. Tidak sepadan → console.error + false. */
+export function chipPaymentMatchesOrder(
+  p: ChipPurchaseLike | null | undefined,
+  order: { id: string; order_number?: string | null; total: number | string | null },
+  ctx: string,
+): boolean {
+  const ref = typeof p?.reference === 'string' && p.reference ? p.reference : null
+  const paidCents = chipPaidCents(p)
+  const dueCents = Math.round(Number(order.total) * 100)
+  const info = { order: order.order_number ?? order.id, purchase: typeof p?.id === 'string' ? p.id : null, reference: ref, paidCents, dueCents }
+  if (ref && ref !== order.id) {
+    console.error(`[${ctx}] purchase CHIP untuk rujukan lain — pesanan TIDAK disahkan`, info)
+    return false
+  }
+  if (paidCents === null || !Number.isFinite(dueCents) || paidCents < dueCents - 1) {
+    console.error(`[${ctx}] amaun CHIP tidak diketahui / kurang daripada jumlah pesanan — pesanan TIDAK disahkan`, info)
+    return false
+  }
+  return true
+}
+
+/** Pesanan (kedai dahulu, kemudian LP) untuk semakan purchase CHIP — webhook hanya ada rujukan. */
+export async function loadOrderForChipCheck(
+  supabase: SupabaseClient,
+  orderId: string,
+): Promise<{ id: string; order_number: string | null; total: number | string | null } | null> {
+  type Row = { id: string; order_number: string | null; total: number | string | null }
+  const { data: sf } = await supabase.from('orders').select('id, order_number, total').eq('id', orderId).maybeSingle()
+  if (sf) return sf as Row
+  const { data: lp } = await supabase.from('lp_guest_orders').select('id, order_number, total').eq('id', orderId).maybeSingle()
+  return (lp as Row | null) ?? null
+}
+
 // Flip an LP guest order pending → confirmed/paid (idempotent: only the caller
 // that wins the pending→confirmed transition runs promo/points/notifications).
 // Single source of truth shared by the CHIP webhook, the browser verify-payment
@@ -57,12 +154,15 @@ export async function confirmLpGuestOrder(
 
   const order = lp as any
 
+  // Fasa 2 (migration 194): mata/promo mungkin sudah ditempah masa order dibuat → jangan tolak/kira dua kali.
+  const holds = await getOrderHoldState(supabase, 'lp_guest', orderId)
+
   // Promo uses naik bila bayaran FPX disahkan (COD dikira masa buat order)
-  if (order.promo_code_id) {
+  if (order.promo_code_id && !holds.promoHeld) {
     await supabase.rpc('increment_promo_uses', { promo_id: order.promo_code_id })
   }
   // Tolak mata ditebus (FPX) — guard flip pending→confirmed pastikan sekali sahaja
-  if (order.points_used > 0 && order.user_id) {
+  if (order.points_used > 0 && order.user_id && !holds.pointsHeld) {
     await supabase.from('loyalty_transactions').insert({
       user_id: order.user_id, order_id: null, points: -order.points_used, type: 'redeem',
       description: `Redeem ${order.points_used} mata untuk LP ${order.order_number}`,
@@ -238,8 +338,11 @@ export async function confirmStorefrontOrder(
     }
   }
 
+  // Fasa 2 (migration 194): mata/promo mungkin sudah ditempah masa order dibuat → jangan tolak/kira dua kali.
+  const holds = await getOrderHoldState(supabase, 'order', orderId)
+
   // Deduct loyalty points used (safe now that payment confirmed)
-  if (points_used > 0) {
+  if (points_used > 0 && !holds.pointsHeld) {
     await supabase.from('loyalty_transactions').insert({
       user_id, order_id: orderId, points: -points_used, type: 'redeem',
       description: `Redeem ${points_used} mata untuk ${order_number}`,
@@ -247,7 +350,7 @@ export async function confirmStorefrontOrder(
     await supabase.rpc('increment_points', { uid: user_id, pts: -points_used })
   }
 
-  if (promo_code_id) {
+  if (promo_code_id && !holds.promoHeld) {
     await supabase.rpc('increment_promo_uses', { promo_id: promo_code_id })
   }
 

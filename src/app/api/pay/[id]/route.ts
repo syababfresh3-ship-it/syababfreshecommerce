@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { rateLimitDb, clientIp } from '@/lib/rate-limit-db'
-import { confirmLpGuestOrder, confirmStorefrontOrder } from '@/lib/order-confirm'
+import { confirmLpGuestOrder, confirmStorefrontOrder, chipPaymentMatchesOrder, type ChipPurchaseLike } from '@/lib/order-confirm'
+import { orderLinkToken } from '@/lib/order-link-token'
 
 // Resume-payment link untuk order online (FPX/e-wallet) yang belum dibayar.
 // Diletak dalam email reminder. orderId (UUID) bertindak sebagai token —
@@ -59,7 +60,7 @@ async function createCheckout(opts: {
 const DEAD_STATUS = new Set(['cancelled', 'refunded'])
 
 type PurchaseState =
-  | { state: 'paid' }                    // CHIP kata dah dibayar — JANGAN cipta yang baru
+  | { state: 'paid'; purchase: ChipPurchaseLike }   // CHIP kata dah dibayar — JANGAN cipta yang baru
   | { state: 'reusable'; url: string }   // masih 'created' & belum luput — guna semula
   | { state: 'stale' }                   // luput/batal/ralat — selamat cipta yang baru
 
@@ -79,7 +80,7 @@ async function inspectPurchase(purchaseId: string | null): Promise<PurchaseState
     })
     if (!res.ok) return { state: 'stale' }
     const p = await res.json()
-    if (p?.status === 'paid') return { state: 'paid' }
+    if (p?.status === 'paid') return { state: 'paid', purchase: p as ChipPurchaseLike }
     const expired = typeof p?.due === 'number' && p.due * 1000 < Date.now()
     if (p?.status === 'created' && !expired && typeof p?.checkout_url === 'string') {
       return { state: 'reusable', url: p.checkout_url }
@@ -122,7 +123,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     const existing = await inspectPurchase(sf.payment_ref)
     // Sudah dibayar di CHIP tetapi DB belum tahu — sahkan, jangan cipta yang baharu.
+    // Fasa 2 keselamatan: rujukan/amaun tak sepadan → JANGAN sahkan, dan jangan cipta purchase baharu juga
+    // (elak pelanggan bayar dua kali & payment_ref purchase yang dibayar ditimpa) — staf semak (console.error).
     if (existing.state === 'paid') {
+      if (!chipPaymentMatchesOrder(existing.purchase, sf, 'pay')) return fail
       await confirmStorefrontOrder(supabase, sf.id)
       return NextResponse.redirect(`${appUrl}/orders/${sf.id}`, 302)
     }
@@ -163,14 +167,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (lp) {
     const slug = Array.isArray(lp.landing_pages) ? (lp.landing_pages[0] as any)?.slug : (lp.landing_pages as any)?.slug
     // Pesanan tanpa LP (page_id null: POS Deliver / Quick Order / CRM) → halaman invois awam, bukan /lp/undefined (29 Nov 2026)
+    // ?k= token pautan pesanan (lib/order-link-token) — tanpa token sah page berjaya tunjuk status sahaja.
+    const berjaya = slug ? `${appUrl}/lp/${slug}/berjaya?pesanan=${lp.order_number}&k=${orderLinkToken(lp.id)}` : ''
     const back = slug
-      ? { ok: `${appUrl}/lp/${slug}/berjaya?pesanan=${lp.order_number}`, failed: `${appUrl}/lp/${slug}?bayar=gagal`, cancel: `${appUrl}/lp/${slug}`, paid: `${appUrl}/lp/${slug}/berjaya?pesanan=${lp.order_number}` }
+      ? { ok: berjaya, failed: `${appUrl}/lp/${slug}?bayar=gagal`, cancel: `${appUrl}/lp/${slug}`, paid: berjaya }
       : { ok: `${appUrl}/invois/${lp.id}?bayar=berjaya`, failed: `${appUrl}/invois/${lp.id}?bayar=gagal`, cancel: `${appUrl}/invois/${lp.id}`, paid: `${appUrl}/invois/${lp.id}` }
     if (lp.payment_status === 'paid') return NextResponse.redirect(back.paid, 302)
     if (DEAD_STATUS.has(lp.status)) return fail
 
     const existing = await inspectPurchase(lp.payment_ref)
     if (existing.state === 'paid') {
+      if (!chipPaymentMatchesOrder(existing.purchase, lp, 'pay')) return fail   // sama seperti kedai di atas
       await confirmLpGuestOrder(supabase, lp.id)
       return NextResponse.redirect(back.paid, 302)
     }

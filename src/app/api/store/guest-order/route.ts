@@ -17,9 +17,19 @@ import { isCodBlocked, COD_BLOCKED_MSG } from '@/lib/cod-block'
 import { normalizePhone } from '@/lib/phone'
 import { quoteDelivery } from '@/lib/delivery-quote'
 import { isShippingOption, type ShippingOption } from '@/lib/delivery-quote-core'
+import { claimPromo, releaseOrderHolds } from '@/lib/order-holds'
+import { orderLinkToken } from '@/lib/order-link-token'
 
 // PostgREST bila kolum belum wujud (migration 185 shipping_option belum dijalankan)
 const MISSING_COLUMN = new Set(['42703', 'PGRST204'])
+
+// Tulis bendera tempahan Fasa 2 (migration 194) pada pesanan. Gagal (cth. lajur belum wujud 42703/PGRST204) → false;
+// pemanggil pulangkan tempahan itu supaya laluan lama (COD di bawah / webhook FPX) berjalan seperti dulu.
+async function markHold(sb: ReturnType<typeof createAdminClient>, orderId: string, col: 'promo_claimed_at'): Promise<boolean> {
+  const { error } = await sb.from('lp_guest_orders').update({ [col]: new Date().toISOString() }).eq('id', orderId)
+  if (error && !MISSING_COLUMN.has(error.code ?? '')) console.error(`[guest-order] bendera ${col} gagal:`, error.message)
+  return !error
+}
 
 // Guest checkout STOREFRONT — tanpa login. Disimpan dalam lp_guest_orders
 // (page_id null, source 'store-guest') supaya guna semula infra guest sedia ada:
@@ -59,7 +69,8 @@ export async function POST(request: Request) {
   // Anti-bot lapisan 3: honeypot — balas fake-200 (bot tak belajar), tiada row/email.
   if (isHoneypotFilled(body)) {
     console.warn(`[order-guard] honeypot hit (guest-order) ip=${ip}`)
-    return NextResponse.json({ ok: true, orderId: crypto.randomUUID(), order_number: fakeOrderNumber(), total: 0, delivery_fee: 0, payment_method: body?.payment_method ?? 'cod' })
+    const fakeId = crypto.randomUUID()
+    return NextResponse.json({ ok: true, orderId: fakeId, order_number: fakeOrderNumber(), total: 0, delivery_fee: 0, payment_method: body?.payment_method ?? 'cod', link_key: orderLinkToken(fakeId) })
   }
 
   const { name, phone, address, postcode, notes, payment_method = 'cod', items, delivery_method, pickup_date, promo_code, email, shipping_option } = body
@@ -87,6 +98,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Terlalu banyak item' }, { status: 400 })
   if (!VALID_PAYMENT.includes(payment_method))
     return NextResponse.json({ error: 'Kaedah bayaran tidak sah' }, { status: 400 })
+  // Kaedah mesti AKTIF di admin › Payments (payment_methods). Dulu hanya senarai statik di atas disemak → POST terus
+  // boleh pilih kaedah yang dimatikan (cth. bank_transfer). Jadual/baris tiada → benarkan (toleran).
+  {
+    const { data: pm } = await createAdminClient().from('payment_methods').select('is_active').eq('id', payment_method).maybeSingle()
+    if (pm && pm.is_active === false) return NextResponse.json({ error: 'Kaedah bayaran ini tidak tersedia.' }, { status: 400 })
+  }
   // Senarai sekat COD (174): nombor/alamat yang pernah menolak COD → 403 (sebelum OTP)
   if (payment_method === 'cod') {
     const blk = await isCodBlocked(createAdminClient(), { phone: String(phone ?? ''), address: typeof address === 'string' ? address : null, postcode: typeof postcode === 'string' ? postcode : null })
@@ -290,6 +307,27 @@ export async function POST(request: Request) {
 
   if (error || !order) return NextResponse.json({ error: error?.message ?? 'Gagal buat pesanan' }, { status: 500 })
 
+  // ── Tuntut guna promo secara atomik (Fasa 2 keselamatan, migration 194 — lib/order-holds) ──
+  // Dulu kiraan naik hanya selepas COD dibuat / bayaran FPX disahkan → kod max_uses=1 boleh dipakai berkali-kali
+  // sebelum mana-mana disahkan. Kini dituntut SEKARANG; promo_claimed_at memberitahu webhook/pengesahan supaya tidak
+  // naik dua kali. 'unsupported' (migration 194 belum dijalankan) → kelakuan lama (COD naik di bawah, FPX di webhook).
+  let promoClaimed = false
+  if (promoCodeId) {
+    const claim = await claimPromo(supabase, promoCodeId)
+    if (claim === 'exhausted') {
+      await supabase.from('lp_guest_orders').delete().eq('id', order.id)
+      return NextResponse.json({ error: 'Kod promo ini sudah habis digunakan.' }, { status: 400 })
+    }
+    if (claim === 'ok') {
+      promoClaimed = await markHold(supabase, order.id, 'promo_claimed_at')
+      // Bendera tak tertulis → pulangkan guna itu & ikut aliran lama
+      if (!promoClaimed) await supabase.rpc('release_promo_use', { p_promo: promoCodeId })
+    }
+  }
+
+  // Token pautan page berjaya (?k=) — tanpanya page hanya tunjuk status (lib/order-link-token)
+  const linkKey = orderLinkToken(order.id)
+
   // Cap attribution affiliate (migration 139/165) — order guest/store (order_source lp_guest).
   // Telefon pembeli untuk semakan beli-sendiri; asas komisen bersih diskaun BARANG sahaja (promo hantar-percuma
   // = diskaun kos penghantaran → 0), dihadkan pada subtotal. Jumlah order tidak berubah.
@@ -318,6 +356,7 @@ export async function POST(request: Request) {
   // ── Online (FPX / kad / DuitNow / e-wallet) → CHIP payment gateway ──
   if (isChipMethod(payment_method)) {
     if (!process.env.CHIP_SECRET_KEY || !process.env.CHIP_BRAND_ID) {
+      await releaseOrderHolds(supabase, 'lp_guest', order.id)   // pesanan tak boleh dibayar → pulangkan guna promo
       return NextResponse.json({ error: 'Payment gateway tidak dikonfigurasi' }, { status: 503 })
     }
     const appUrl = getAppUrl()
@@ -340,26 +379,35 @@ export async function POST(request: Request) {
         ...(CHIP_WHITELIST[payment_method] ? { payment_method_whitelist: CHIP_WHITELIST[payment_method] } : {}),
         brand_id: process.env.CHIP_BRAND_ID,
         reference: order.id,
-        success_redirect: `${appUrl}/checkout/berjaya?pesanan=${order.order_number}`,
+        success_redirect: `${appUrl}/checkout/berjaya?pesanan=${order.order_number}&k=${linkKey}`,
         failure_redirect: `${appUrl}/checkout?bayar=gagal`,
         cancel_redirect: `${appUrl}/checkout`,
         success_callback: `${appUrl}/api/webhook/chip`,
         send_receipt: false,
       }),
     })
-    if (!chipRes.ok) return NextResponse.json({ error: 'Gagal sambung payment gateway' }, { status: 502 })
+    // Gagal cipta purchase CHIP → pesanan tak boleh dibayar; pulangkan guna promo supaya pelanggan boleh cuba semula
+    if (!chipRes.ok) {
+      await releaseOrderHolds(supabase, 'lp_guest', order.id)
+      return NextResponse.json({ error: 'Gagal sambung payment gateway' }, { status: 502 })
+    }
     const chipData = await chipRes.json()
-    if (!chipData.checkout_url) return NextResponse.json({ error: 'Tiada checkout URL' }, { status: 502 })
+    if (!chipData.checkout_url) {
+      await releaseOrderHolds(supabase, 'lp_guest', order.id)
+      return NextResponse.json({ error: 'Tiada checkout URL' }, { status: 502 })
+    }
 
     if (chipData.id) {
       await supabase.from('lp_guest_orders').update({ payment_ref: chipData.id }).eq('id', order.id)
     }
 
-    return NextResponse.json({ checkoutUrl: chipData.checkout_url, order_number: order.order_number })
+    return NextResponse.json({ checkoutUrl: chipData.checkout_url, order_number: order.order_number, link_key: linkKey })
   }
 
   // ── COD / bank_transfer ───────────────────────────────────────────
-  if (promoCodeId) {
+  // Guna promo sudah dituntut atomik di atas (promoClaimed) → jangan naik dua kali. Laluan lama kekal bila
+  // migration 194 belum dijalankan.
+  if (promoCodeId && !promoClaimed) {
     await supabase.rpc('increment_promo_uses', { promo_id: promoCodeId })
   }
 
@@ -386,5 +434,6 @@ export async function POST(request: Request) {
     total: order.total,
     delivery_fee: order.delivery_fee,
     payment_method,
+    link_key: linkKey,
   })
 }

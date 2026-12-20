@@ -1,4 +1,4 @@
-import { requireAdmin } from '@/lib/supabase/require-admin'
+import { requireAdmin, requireSuperAdmin } from '@/lib/supabase/require-admin'
 import { NextResponse } from 'next/server'
 import { revalidateTag } from 'next/cache'
 import { POS_SETTINGS_KEY, parsePosSettings, normalizePosSettings } from '@/lib/pos/settings'
@@ -23,8 +23,10 @@ export async function GET() {
   return NextResponse.json({ settings: parsePosSettings(data?.value ?? null), exists: !!data, gatewayNumbers, priceLists: lists.data ?? [] })
 }
 
+// Tulis = super admin sahaja (Fasa 2 keselamatan, 20 Dis 2026): tetapan ini termasuk QR DuitNow yang dipapar pada
+// invois awam — admin biasa tak boleh tukar ke akaun lain. Baca (GET) kekal untuk semua admin.
 export async function PATCH(request: Request) {
-  const { supabase, forbidden } = await requireAdmin()
+  const { supabase, forbidden } = await requireSuperAdmin()
   if (forbidden) return forbidden
   const body = await request.json().catch(() => ({}))
   if (!body?.settings || typeof body.settings !== 'object') return NextResponse.json({ error: 'settings is required' }, { status: 400 })
