@@ -4,7 +4,7 @@
 // dari gateway: webhook tidak boleh memberitahu bila VPS/gateway mati sepenuhnya, cron ini boleh.
 //   • gateway tidak dapat dihubungi → amaran 'unreachable' (id 'gateway')
 //   • setiap session dalam MURPATI_SESSION_IDS: connected → ok (notis pulih jika sebelum ini bermasalah),
-//     logged_out → 'logged_out', lain-lain (disconnected/pending/expired/tiada) → 'down'
+//     logged_out/expired → 'logged_out' (perlu imbas QR), lain-lain (disconnected/pending/tiada) → 'down'
 // Dedup & saluran (emel + push) dalam lib/wa-gateway-alerts.
 // ============================================================
 export const dynamic = "force-dynamic";
@@ -43,7 +43,8 @@ export async function GET(req: Request) {
     for (const id of getConfiguredSessionIds()) {
       const s = byId.get(id);
       const status = s?.status ?? "missing";
-      const state: GatewayState = status === "connected" ? "ok" : status === "logged_out" ? "logged_out" : "down";
+      // 20 Dis 2026: 'expired' (QR tamat) juga perlu imbas QR semula → sama seperti logged_out (tindakan betul dalam amaran).
+      const state: GatewayState = status === "connected" ? "ok" : (status === "logged_out" || status === "expired") ? "logged_out" : "down";
       results[id] = status;
       if (await reportGatewayState(sb, id, state, { label: s?.device_name ?? null, phone: s?.phone_number ?? null, reason: s ? `status: ${status}` : "session tiada dalam gateway (dipadam?)" })) notified.push(id);
     }

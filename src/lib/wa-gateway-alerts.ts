@@ -1,13 +1,15 @@
 // ============================================================
 // wa-gateway-alerts — amaran bila nombor WhatsApp gateway putus / dilog keluar / pulih.
 // Dipanggil oleh webhook gateway (peristiwa `session`) dan cron wa-gateway-health.
-// Saluran: emel admin (ADMIN_EMAIL) + push admin. Dedup melalui app_settings
+// Saluran: emel admin (ADMIN_EMAIL) + push admin + grup staf via gateway + WhatsApp OFFICIAL terus ke telefon
+// super admin (lib/ops-official-alert, 20 Dis 2026). Dedup melalui app_settings
 // (kunci `wa_gateway_alert:<id>`): hantar bila keadaan BERUBAH, ulang setiap 6 jam
 // selagi masih bermasalah, dan satu notis "pulih" bila kembali connected.
 // ============================================================
 import { sendAdminEmail } from "@/lib/zeptomail";
 import { queueOpsAlert, opsGatewayText } from "@/lib/ops-alerts";
 import { sendAdminPush } from "@/lib/push";
+import { sendOfficialAlert } from "@/lib/ops-official-alert";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SB = any;
@@ -26,6 +28,20 @@ async function readState(sb: SB, id: string): Promise<Stored | null> {
 async function writeState(sb: SB, id: string, st: Stored) {
   await sb.from("app_settings").upsert({ key: keyFor(id), value: JSON.stringify(st) }, { onConflict: "key" });
 }
+
+// Teks ringkas untuk templat WhatsApp Official (tiada HTML / baris baru).
+const OFFICIAL_STATUS: Record<GatewayState, string> = {
+  ok: "pulih, bersambung semula",
+  down: "putus sambungan",
+  logged_out: "dilog keluar oleh WhatsApp, perlu imbas QR semula",
+  unreachable: "gateway tidak dapat dihubungi",
+};
+const OFFICIAL_ACTION: Record<GatewayState, string> = {
+  ok: "Tiada tindakan diperlukan.",
+  down: "Pastikan telefon nombor ini hidup dan ada internet. Kalau lebih 30 minit, tekan Sambung semula di wa.syababfresh.my.",
+  logged_out: "Buka wa.syababfresh.my, tekan Pasang semula pada nombor ini dan imbas QR dengan telefon nombor itu.",
+  unreachable: "Semak VPS SumoPod dan servis syabab-wa-gateway. Semua WhatsApp kedai tertangguh selagi gateway mati.",
+};
 
 const LABEL: Record<GatewayState, string> = {
   ok: "pulih (connected)",
@@ -80,6 +96,12 @@ export async function reportGatewayState(
     // 3 Dis 2026: emel jam 1 pagi tak dibaca → WA ke grup staf juga (jenis ops 'gateway'). Baris gilir melalui nombor amaran;
     // drainer jatuh ke nombor gateway lain yang masih hidup bila nombor itu sendiri yang putus (ops:* sahaja).
     queueOpsAlert("gateway", opsGatewayText({ who, state, reason: detail.reason ?? null, since: detail.since ?? null }), { dedupeKey: `${id}:${state}`, repeatMs: REPEAT_MS }),
+    // 20 Dis 2026: saluran BEBAS gateway — WhatsApp Official terus ke telefon super admin (templat utiliti).
+    sendOfficialAlert(sb, {
+      perkara: `WhatsApp gateway ${who}`,
+      status: state === "ok" || !detail.reason ? OFFICIAL_STATUS[state] : `${OFFICIAL_STATUS[state]}, ${detail.reason}`,
+      tindakan: OFFICIAL_ACTION[state],
+    }),
   ]);
   await writeState(sb, id, { state, at: changed ? now.toISOString() : (prev?.at ?? now.toISOString()), notified_at: now.toISOString() });
   return true;
