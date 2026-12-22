@@ -52,7 +52,7 @@ export default async function KurmaShopPage() {
             Beli kurma online — Ajwa, Safawi, Medjoul, Mariami & Sukkari
           </h1>
           <p className="text-gray-500 mt-3 text-[15px] sm:text-lg max-w-2xl">
-            Kurma pilihan, serunding, buah kering, kismis & kacang dalam satu page. Pilih saiz, tambah ke troli, bayar online — kami pos terus ke pintu rumah.
+            Kurma pilihan, set kurma, serunding, buah kering, kismis & kacang dalam satu page. Pilih saiz, tambah ke troli, bayar online — kami pos terus ke pintu rumah.
           </p>
           {/* Chip seksyen — anchor dalam page */}
           <nav className="mt-5 flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Seksyen produk">

@@ -17,6 +17,9 @@ export const SHOP_SECTIONS: { id: string; title: string; slugs: string[] }[] = [
   { id: 'medjoul', title: 'Kurma Medjoul', slugs: ['kurma-medjoul'] },
   { id: 'mariami', title: 'Kurma Mariami', slugs: ['kurma-mariami'] },
   { id: 'sukkari', title: 'Kurma Sukkari', slugs: ['kurma-sukkari'] },
+  // 22 Dis 2026: set/bundle (Kurma 3/4/5 Sahabat) — kategori ini wujud sejak seed 035 tapi tak pernah disenaraikan di sini,
+  // jadi produknya aktif + show_in_storefront tapi tak keluar di /shop.
+  { id: 'set-bundle', title: 'Kurma Set & Bundle', slugs: ['kurma-set-bundle'] },
   // 'kurma' (induk) — produk yang diletak terus di induk, bukan sub-kategori
   { id: 'kurma-lain', title: 'Kurma Lain-lain', slugs: ['kurma-lain-lain', 'kurma'] },
   { id: 'serunding', title: 'Serunding', slugs: ['serunding'] },
@@ -24,18 +27,21 @@ export const SHOP_SECTIONS: { id: string; title: string; slugs: string[] }[] = [
   { id: 'kismis', title: 'Kismis', slugs: ['kismis'] },
   { id: 'kacang', title: 'Kacang', slugs: ['kacang'] },
 ]
-// Sengaja TIADA: 'kurma-muda-segar' (kurma muda/fresh = rantai sejuk, bukan barang kering).
+// Sengaja TIADA: 'kurma-muda-segar' (Libya Fresh Gred 2/3 dll = kurma muda rantai sejuk, bukan barang kering).
+// Nak paparkan: tambah { id: 'kurma-muda', title: 'Kurma Muda & Segar', slugs: ['kurma-muda-segar'] } di atas.
 
 /** Gift box ready made (kategori `gift-box`, 10 Dis 2026) — page sendiri /ready-made sejak 14 Dis 2026 (dulu seksyen #gift-box dalam /shop). */
 export const READY_MADE_SECTION: { id: string; title: string; slugs: string[] } = { id: 'gift-box', title: 'Gift Box Ready Made', slugs: ['gift-box'] }
 
-/** Produk dikecualikan walau kategorinya masuk — barang sejuk beku tak sesuai kedai kering. Ubah di sini. */
-export const SHOP_EXCLUDE_PRODUCT_SLUGS: string[] = ['kurma-sejuk-beku']
+/** Produk dikecualikan walau kategorinya masuk (slug produk). Ubah di sini.
+ *  22 Dis 2026: 'kurma-sejuk-beku' dikeluarkan dari senarai — pemilik mahu ia dijual di /shop. Selamat kerana kos
+ *  penghantaran dikira di server ikut products.is_cold (delivery-quote), bukan ikut page asal item. */
+export const SHOP_EXCLUDE_PRODUCT_SLUGS: string[] = []
 
 export const SHOP_META = {
   title: 'Beli Kurma Online — Ajwa, Safawi, Medjoul & Lagi | SyababFresh',
   description:
-    'Kedai kurma online SyababFresh: Ajwa, Safawi, Medjoul, Mariami, Sukkari, serunding, buah kering, kismis & kacang. Pilih saiz, bayar online, pos ke pintu rumah.',
+    'Kedai kurma online SyababFresh: Ajwa, Safawi, Medjoul, Mariami, Sukkari, set kurma, serunding, buah kering, kismis & kacang. Pilih saiz, bayar online, pos ke pintu rumah.',
 }
 
 export const SHOP_WA_TEXT =
