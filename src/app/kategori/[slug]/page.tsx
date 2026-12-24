@@ -84,7 +84,7 @@ async function getCategory(slug: string) {
 
   const { data: products } = await sb
     .from('products')
-    .select('id, name, slug, price, compare_price, image_url, unit, category_id, product_variants(id, name, price, is_active, sort_order, stock), product_stock(available_stock)')
+    .select('id, name, slug, price, compare_price, image_url, unit, category_id, variant_options, product_variants(id, name, price, is_active, sort_order, stock), product_stock(available_stock)')
     .in('category_id', ids)
     .eq('is_active', true)
     .eq('show_in_storefront', true)
@@ -196,3 +196,4 @@ export default async function KategoriPage({
     </SfShell>
   )
 }
+

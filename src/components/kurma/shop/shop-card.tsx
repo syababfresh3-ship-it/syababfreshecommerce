@@ -14,12 +14,10 @@ import { useCartStore } from '@/lib/stores/cart'
 import type { Product, ProductVariant } from '@/types'
 import { rm2, type ShopProduct } from '@/lib/kurma-shop'
 import { firstPromoNote } from '@/lib/variant-options'
-import { splitFeaturedVariants, variantSizeLabel } from '@/lib/variant-sizes'
+import { splitFeaturedVariants, variantSizeLabel, chipPrice } from '@/lib/variant-sizes'
 
 const RED = '#E11D2A'
 const isOut = (v: ProductVariant) => typeof v.stock === 'number' && v.stock <= 0
-// Harga pada butang saiz: RM39 (bukan RM39.00) supaya muat kad 2 lajur mobile (~165px) — RM110.00 terkeluar sempadan.
-const rmChip = (n: number) => Number.isInteger(n) ? `RM${n}` : rm2(n)
 // true hanya selepas hydrate di klien (server & render pertama klien = false) — troli dari localStorage
 const noop = () => () => {}
 const useMounted = () => useSyncExternalStore(noop, () => true, () => false)
@@ -107,7 +105,7 @@ export function ShopCard({ product }: { product: ShopProduct }) {
                   >
                     <span className="block text-[11px] font-bold text-gray-700 truncate">{variantSizeLabel(v)}</span>
                     {/* 11.5px + tracking-tight: "RM12.25" muat ruang ~57px pada kad 165px (2 lajur mobile) */}
-                    <span className="block text-[11.5px] font-extrabold tabular-nums tracking-tight truncate" style={{ color: out ? '#9CA3AF' : RED }}>{out ? 'Habis' : rmChip(Number(v.price))}</span>
+                    <span className="block text-[11.5px] font-extrabold tabular-nums tracking-tight truncate" style={{ color: out ? '#9CA3AF' : RED }}>{out ? 'Habis' : chipPrice(Number(v.price))}</span>
                     {q > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 grid place-items-center rounded-full text-white text-[10px] font-bold" style={{ background: RED }}>{q}</span>}
                   </button>
                 )
