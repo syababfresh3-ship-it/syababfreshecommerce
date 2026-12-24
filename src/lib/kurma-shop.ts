@@ -19,12 +19,16 @@ export const SHOP_SECTIONS: { id: string; title: string; slugs: string[] }[] = [
   { id: 'sukkari', title: 'Kurma Sukkari', slugs: ['kurma-sukkari'] },
   // 'kurma' (induk) — produk yang diletak terus di induk, bukan sub-kategori
   { id: 'kurma-lain', title: 'Kurma Lain-lain', slugs: ['kurma-lain-lain', 'kurma'] },
+  // 25 Dis 2026 (pemilik): set bundle (3/4/5 Sahabat) & kurma muda segar (Libya Fresh) dipapar juga.
+  // Libya Fresh = is_cold; checkout kedai kira penghantaran sejuk sendiri (delivery-quote), sama seperti Rotab yang sedia dipapar.
+  { id: 'set-kurma', title: 'Set Kurma', slugs: ['kurma-set-bundle'] },
+  { id: 'kurma-muda', title: 'Kurma Muda & Segar', slugs: ['kurma-muda-segar'] },
   { id: 'serunding', title: 'Serunding', slugs: ['serunding'] },
   { id: 'buah-kering', title: 'Buah Kering', slugs: ['buah-kering'] },
   { id: 'kismis', title: 'Kismis', slugs: ['kismis'] },
   { id: 'kacang', title: 'Kacang', slugs: ['kacang'] },
 ]
-// Sengaja TIADA: 'kurma-muda-segar' (kurma muda/fresh = rantai sejuk, bukan barang kering).
+// Kurma Sejuk Beku kekal dikecualikan (SHOP_EXCLUDE_PRODUCT_SLUGS) — keputusan pemilik 25 Dis 2026.
 
 /** Gift box ready made (kategori `gift-box`, 10 Dis 2026) — page sendiri /ready-made sejak 14 Dis 2026 (dulu seksyen #gift-box dalam /shop). */
 export const READY_MADE_SECTION: { id: string; title: string; slugs: string[] } = { id: 'gift-box', title: 'Gift Box Ready Made', slugs: ['gift-box'] }
