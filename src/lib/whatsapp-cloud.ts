@@ -44,7 +44,7 @@ export async function downloadWaMedia(
   }
 }
 
-type SendResult = { ok: boolean; id?: string; error?: string };
+type SendResult = { ok: boolean; id?: string; error?: string; code?: number };
 
 // Multi-number: hantar dari phoneId/token tertentu (lalai = env). Caller resolve
 // dari wa_numbers ikut conversation.phone_number_id (lihat src/lib/wa-numbers.ts).
@@ -62,7 +62,10 @@ async function postMessage(payload: Record<string, unknown>, opts?: SendOpts): P
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok || j.error) {
-      return { ok: false, error: j?.error?.message || `HTTP ${res.status}` };
+      // 25 Dis 2026: sertakan kod + butiran Meta (cth 131042 bayaran) — disimpan ke wa_messages.error & dinilai pemantau.
+      const e = j?.error as { code?: number; message?: string; error_data?: { details?: string } } | undefined;
+      const details = e?.error_data?.details;
+      return { ok: false, code: typeof e?.code === "number" ? e.code : undefined, error: e ? `${e.message ?? "ralat Meta"}${details ? ` — ${details}` : ""}` : `HTTP ${res.status}` };
     }
     return { ok: true, id: j?.messages?.[0]?.id };
   } catch (e) {

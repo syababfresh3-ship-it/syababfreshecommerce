@@ -14,6 +14,7 @@ import { sendAdminPush } from "@/lib/push";
 import { maybeAiReply } from "@/lib/ai/wa-agent";
 import { downloadWaMedia } from "@/lib/whatsapp-cloud";
 import { isOptOutReply } from "@/lib/wa-optout";
+import { handleOfficialWebhookEvent } from "@/lib/wa-official-alerts";
 
 // ---- GET: pengesahan webhook Meta ----
 export async function GET(req: NextRequest) {
@@ -113,10 +114,14 @@ interface WaMessage {
 interface WaStatus {
   id: string;
   status: string;
+  // Hadir bila status 'failed' (cth 131047 luar tetingkap 24j, 131042 bayaran) — disimpan ke wa_messages.error.
+  errors?: Array<{ code?: number; title?: string; message?: string; error_data?: { details?: string } }>;
 }
 interface WaWebhookBody {
   entry?: Array<{
+    id?: string; // WABA id
     changes?: Array<{
+      field?: string; // 'messages' | 'account_update' | 'account_alerts' | 'phone_number_quality_update' | ...
       value?: {
         metadata?: { phone_number_id?: string; display_phone_number?: string };
         contacts?: Array<{ wa_id: string; profile?: { name?: string } }>;
@@ -159,6 +164,12 @@ async function handle(body: WaWebhookBody) {
   for (const entry of body.entry ?? []) {
     for (const change of entry.changes ?? []) {
       const v = change.value ?? {};
+      // 25 Dis 2026: medan selain 'messages' (sekatan akaun, amaran, kualiti nombor, templat, keselamatan) — dulu
+      // diabaikan walaupun app melanggan; kini log + emel/WA pemilik (lib/wa-official-alerts).
+      if (change.field && change.field !== "messages") {
+        await handleOfficialWebhookEvent(sb, change.field, v as unknown as Record<string, unknown>, entry.id ?? null);
+        continue;
+      }
       const phoneNumberId = v.metadata?.phone_number_id; // nombor mana customer hubungi
       const names: Record<string, string | undefined> = {};
       for (const c of v.contacts ?? []) names[c.wa_id] = c.profile?.name;
@@ -167,7 +178,10 @@ async function handle(body: WaWebhookBody) {
         await handleInbound(sb, m, names[m.from], phoneNumberId);
       }
       for (const s of v.statuses ?? []) {
-        await sb.from("wa_messages").update({ status: s.status }).eq("wa_message_id", s.id);
+        const err = s.status === "failed" && s.errors?.length
+          ? s.errors.map((e) => `${e.code ? `(#${e.code}) ` : ""}${e.title ?? e.message ?? ""}${e.error_data?.details ? ` — ${e.error_data.details}` : ""}`).join("; ").slice(0, 500)
+          : null;
+        await sb.from("wa_messages").update(err ? { status: s.status, error: err } : { status: s.status }).eq("wa_message_id", s.id);
         // Jejak progress blast: advance status penerima (rank-guarded, additive).
         await sb.rpc("crm_blast_mark_status", { p_msg: s.id, p_status: s.status }).then(() => {}, () => {});
       }
@@ -375,3 +389,4 @@ async function handleInbound(sb: Admin, m: WaMessage, name?: string, phoneNumber
     console.error("[wa ai] maybeAiReply gagal:", e);
   }
 }
+

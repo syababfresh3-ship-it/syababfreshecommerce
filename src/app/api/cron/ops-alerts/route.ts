@@ -7,6 +7,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { stampHeartbeat, stampHeartbeatError } from '@/lib/cron-heartbeat'
 import { getOpsAlertConfig, queueOpsAlert, opsCronText, opsStockText, opsWaOfficialText, opsAffiliateWithdrawalsText } from '@/lib/ops-alerts'
 import { setAgentStatus } from '@/lib/office'
+import { pollOfficialHealth } from '@/lib/wa-official-alerts'
 
 // Pemeriksa amaran operasi (lib/ops-alerts) — Vercel cron setiap 15 min (vercel.json).
 //  1) Cron senyap: peraturan sama dengan dashboard admin & laporan harian (senyap > 3× selang
@@ -118,6 +119,10 @@ export async function GET(req: Request) {
         } else if (h) Object.assign(out, { waOfficial: { failed2h: h.failed2h, failed24h: h.failed24h } })
       } catch (e) { console.error('[ops-alerts] wa-health manage gagal', e instanceof Error ? e.message : e) }
     }
+
+    // ── 3b) Kesihatan WhatsApp Official (API Meta: status, kualiti, boleh hantar, semakan WABA) → emel + WA pemilik ──
+    try { Object.assign(out, { waOfficialHealth: await pollOfficialHealth(admin) }) }
+    catch (e) { console.error('[ops-alerts] tinjauan kesihatan WA Official gagal', e instanceof Error ? e.message : e) }
 
     // ── 4) Affiliate: permohonan withdrawal menunggu > 2 hari (jadual affiliate_withdrawals, lajur requested_at) ──
     if (cfg.kinds.has('affiliate')) {

@@ -6,6 +6,7 @@ import {
   OFFICIAL_ALERT_TEMPLATE, OFFICIAL_ALERT_MAX_PHONES, getOfficialAlertConfig, maskPhone,
   officialAlertTemplateStatus, parseAlertPhones, sendOfficialAlert, superAdminPhones,
 } from '@/lib/ops-official-alert'
+import { recentOfficialEvents } from '@/lib/wa-official-alerts'
 
 // Tetapan amaran sistem melalui WhatsApp Official (lib/ops-official-alert) — UI: /admin/settings/whatsapp.
 // GET  : suis, nombor tersimpan, penerima sebenar (bertopeng), status templat di Meta
@@ -24,8 +25,11 @@ async function requireSuper() {
 export async function GET() {
   const admin = await requireSuper()
   if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  const [cfg, defaults, tpl] = await Promise.all([getOfficialAlertConfig(admin), superAdminPhones(admin), officialAlertTemplateStatus()])
+  const [cfg, defaults, tpl, events] = await Promise.all([getOfficialAlertConfig(admin), superAdminPhones(admin), officialAlertTemplateStatus(), recentOfficialEvents(admin, 8)])
+  const email = (process.env.ADMIN_EMAIL ?? '').trim()
   return NextResponse.json({
+    email: email ? email.replace(/^(.{2})[^@]*(@.*)$/, '$1…$2') : null,
+    events,
     enabled: cfg.enabled,
     phones: cfg.savedPhones.join(', '),
     recipients: cfg.phones.map(maskPhone),

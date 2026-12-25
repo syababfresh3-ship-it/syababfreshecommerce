@@ -8,7 +8,10 @@ import { ShieldAlert, Loader2, Save, Send, RefreshCw } from 'lucide-react'
 // (Hijau/Kuning). Dibina 20 Dis 2026 selepas kedua-dua nombor gateway putus ~2 minggu tanpa disedari.
 // API: /api/admin/ops-alerts/official (GET · PATCH simpan · POST ujian).
 
+interface OfficialEvent { at: string; eventType: string; reference: string; status: string; summary: string }
 interface Loaded {
+  email: string | null
+  events: OfficialEvent[]
   enabled: boolean
   phones: string
   recipients: string[]
@@ -95,8 +98,9 @@ export function OfficialAlertCard() {
         <div>
           <p className="text-sm font-bold text-gray-900 flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-gray-500" />Amaran sistem melalui WhatsApp Official</p>
           <p className="text-xs text-gray-400 mt-0.5">
-            Bila nombor gateway putus, dilog keluar atau gateway mati, amaran dihantar terus ke telefon di bawah melalui nombor Official.
-            Saluran ini tetap berfungsi walaupun Hijau dan Kuning mati. Diulang setiap 6 jam selagi masalah belum selesai.
+            Amaran dihantar terus ke telefon di bawah melalui nombor Official, dan ke emel admin{data?.email ? ` (${data.email})` : ''}.
+            Meliputi: nombor gateway putus atau dilog keluar; akaun WhatsApp Official disekat, amaran Meta, kualiti nombor jatuh,
+            templat ditolak, isu keselamatan; dan Inbox gagal hantar kerana isu akaun (bayaran, token, had). Diulang setiap 6 jam selagi belum selesai.
           </p>
         </div>
         <button
@@ -148,6 +152,23 @@ export function OfficialAlertCard() {
               <RefreshCw className="h-3 w-3" />Semak
             </button>
           </div>
+
+          {data && data.events.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-gray-600 mb-1.5">Peristiwa WhatsApp Official terkini</p>
+              <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200">
+                {data.events.map((e, i) => (
+                  <li key={i} className="px-3 py-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-gray-800 truncate">{e.eventType}</span>
+                      <span className="text-gray-400 shrink-0">{new Date(e.at).toLocaleString('ms-MY', { timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                    </div>
+                    <p className="text-gray-600 mt-0.5 break-words">{e.summary}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="flex items-center gap-2 pt-1">
             <button onClick={save} disabled={saving}

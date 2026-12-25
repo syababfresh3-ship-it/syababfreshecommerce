@@ -11,6 +11,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendText, sendTemplate, sendMedia } from "@/lib/whatsapp-cloud";
 import { getSender } from "@/lib/wa-numbers";
 import { isGatewayNumber, gatewaySessionId, gatewayConfigured, gatewaySendText, gatewaySendMedia } from "@/lib/wa-gateway";
+import { alertOfficialSendFailure } from "@/lib/wa-official-alerts";
+import { randomUUID } from "crypto";
 
 export async function POST(req: NextRequest) {
   // Auth admin
@@ -50,7 +52,7 @@ export async function POST(req: NextRequest) {
   const sender = await getSender(sb, (conv as { phone_number_id?: string | null }).phone_number_id);
 
   // Hantar
-  let result: { ok: boolean; id?: string; error?: string };
+  let result: { ok: boolean; id?: string; error?: string; code?: number | string }; // code: nombor (Meta) atau string (gateway)
   let type: string;
   let preview: string;
   const pnid = (conv as { phone_number_id?: string | null }).phone_number_id;
@@ -95,7 +97,29 @@ export async function POST(req: NextRequest) {
   }
 
   if (!result.ok) {
-    return NextResponse.json({ error: result.error || "Hantar gagal." }, { status: 502 });
+    // 25 Dis 2026: ralat dulu hilang (hanya dipapar sekejap di UI). Kini disimpan sebagai mesej 'failed' dalam
+    // perbualan (Inbox papar merah + sebab) dan, untuk nombor Official dengan kod sistem (bayaran/akaun/token),
+    // pemilik diemel + WA (lib/wa-official-alerts). Respons ke UI tidak berubah (502 + ralat).
+    const errText = (result.error || "Hantar gagal.").slice(0, 500);
+    const failedAt = new Date().toISOString();
+    await sb.from("wa_messages").insert({
+      conversation_id: conversationId,
+      contact_id: conv.contact_id,
+      wa_message_id: `failed:${randomUUID()}`,
+      direction: "out",
+      type,
+      body: type === "text" ? text!.trim() : type === "image" || type === "document" ? caption?.trim() || null : null,
+      media_url: type === "image" ? imageUrl : type === "document" ? documentUrl : null,
+      template_name: templateName ?? null,
+      status: "failed",
+      error: errText,
+      sent_by: user.id,
+      created_at: failedAt,
+    }).then(() => {}, (e: unknown) => console.error("[wa send] simpan baris gagal:", e));
+    if (!isGatewayNumber(pnid)) {
+      await alertOfficialSendFailure(sb, { phoneNumberId: pnid ?? process.env.WHATSAPP_PHONE_NUMBER_ID ?? null, error: errText, code: typeof result.code === "number" ? result.code : null }).catch(() => {});
+    }
+    return NextResponse.json({ error: errText, code: result.code ?? null }, { status: 502 });
   }
 
   const now = new Date().toISOString();

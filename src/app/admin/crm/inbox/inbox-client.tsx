@@ -39,6 +39,7 @@ interface Message {
   media_url: string | null;
   template_name: string | null;
   status: string;
+  error?: string | null; // sebab Meta/gateway bila status 'failed' (25 Dis 2026)
   reaction: string | null;
   created_at: string;
 }
@@ -205,7 +206,7 @@ export function InboxClient() {
     async (convId: string) => {
       const { data } = await supabase
         .from("wa_messages")
-        .select("id, conversation_id, direction, type, body, media_url, template_name, status, reaction, created_at")
+        .select("id, conversation_id, direction, type, body, media_url, template_name, status, error, reaction, created_at")
         .eq("conversation_id", convId)
         .order("created_at", { ascending: true })
         .limit(500);
@@ -772,7 +773,7 @@ export function InboxClient() {
                 <div key={m.id} className={`flex ${m.direction === "out" ? "justify-end" : "justify-start"}`}>
                   <div
                     className={`relative max-w-[75%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap ${
-                      m.direction === "out" ? "bg-emerald-500 text-white" : "bg-white border text-gray-800"
+                      m.direction === "out" ? (m.status === "failed" ? "bg-red-50 border border-red-300 text-red-900" : "bg-emerald-500 text-white") : "bg-white border text-gray-800"
                     } ${m.reaction ? "mb-2" : ""}`}
                   >
                     {m.media_url && (m.type === "image" || m.type === "sticker") && (
@@ -797,9 +798,12 @@ export function InboxClient() {
                     )}
                     {m.template_name && <span className="italic opacity-70">[template: {m.template_name}]</span>}
                     {m.body}
-                    <div className={`text-[10px] mt-1 ${m.direction === "out" ? "text-emerald-100" : "text-gray-400"}`}>
-                      {fmtTime(m.created_at)} {m.direction === "out" && `· ${m.status}`}
+                    <div className={`text-[10px] mt-1 ${m.direction === "out" ? (m.status === "failed" ? "text-red-700" : "text-emerald-100") : "text-gray-400"}`}>
+                      {fmtTime(m.created_at)} {m.direction === "out" && `· ${m.status === "failed" ? "GAGAL" : m.status}`}
                     </div>
+                    {m.status === "failed" && m.error && (
+                      <div className="text-[11px] mt-1 text-red-800 font-medium" title="Sebab dari Meta / gateway">{m.error}</div>
+                    )}
                     {m.reaction && (
                       <span
                         className={`absolute -bottom-3 ${m.direction === "out" ? "left-2" : "right-2"} bg-white border rounded-full px-1 py-0.5 text-[12px] leading-none shadow-sm`}
