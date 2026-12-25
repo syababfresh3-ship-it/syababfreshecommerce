@@ -14,7 +14,7 @@ import { useCartStore } from '@/lib/stores/cart'
 import type { Product, ProductVariant } from '@/types'
 import { rm2, type ShopProduct } from '@/lib/kurma-shop'
 import { firstPromoNote } from '@/lib/variant-options'
-import { splitFeaturedVariants, variantSizeLabel, chipPrice } from '@/lib/variant-sizes'
+import { splitFeaturedVariants, variantSizeLabel, variantUnitNote, chipPrice, chipLabelsFit } from '@/lib/variant-sizes'
 
 const RED = '#E11D2A'
 const isOut = (v: ProductVariant) => typeof v.stock === 'number' && v.stock <= 0
@@ -60,7 +60,7 @@ export function ShopCard({ product }: { product: ShopProduct }) {
   const soldOut = hasVariants ? variants.every(isOut) : false
   // Butang saiz (pouch) + "Saiz lain"
   const { featured, rest } = splitFeaturedVariants(variants)
-  const chips = hasVariants && !hasDims && !soldOut
+  const chips = hasVariants && !hasDims && !soldOut && chipLabelsFit(featured)
   // Baris stepper untuk saiz butang yang sudah dalam troli (kurangkan tanpa pergi ke troli)
   const featuredInCart = chips ? featured.filter(v => qtyOf(v.id) > 0) : []
   // Badge PROMO — nota promo dalam nama varian (cth "6 biji + FREE 6 biji"); sama corak SfProductCard
@@ -82,7 +82,8 @@ export function ShopCard({ product }: { product: ShopProduct }) {
       </div>
 
       <div className="p-2.5 flex flex-col flex-1">
-        <p className="text-[12.5px] font-bold text-gray-900 leading-snug line-clamp-2 flex-1">{product.name}</p>
+        {/* Tinggi nama tetap 2 baris + kawalan terus di bawahnya → butang/harga kad sebaris dengan kad jiran (26 Dis 2026) */}
+        <p className="text-[12.5px] font-bold text-gray-900 leading-snug line-clamp-2 min-h-[2.2rem]">{product.name}</p>
 
         {/* Mobile 2 lajur (~165px): harga + butang "Pilih saiz" tak muat sebaris (harga terpotong — laporan pemilik 26 Nov)
             → kad bervariasi disusun menegak: harga sebaris penuh, butang lebar penuh di bawah. Kad tanpa variasi (+/stepper) kekal sebaris. */}
@@ -106,6 +107,7 @@ export function ShopCard({ product }: { product: ShopProduct }) {
                     <span className="block text-[11px] font-bold text-gray-700 truncate">{variantSizeLabel(v)}</span>
                     {/* 11.5px + tracking-tight: "RM12.25" muat ruang ~57px pada kad 165px (2 lajur mobile) */}
                     <span className="block text-[11.5px] font-extrabold tabular-nums tracking-tight truncate" style={{ color: out ? '#9CA3AF' : RED }}>{out ? 'Habis' : chipPrice(Number(v.price))}</span>
+                    {!out && variantUnitNote(v) && <span className="block text-[9.5px] text-gray-400 truncate">{variantUnitNote(v)}</span>}
                     {q > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 grid place-items-center rounded-full text-white text-[10px] font-bold" style={{ background: RED }}>{q}</span>}
                   </button>
                 )

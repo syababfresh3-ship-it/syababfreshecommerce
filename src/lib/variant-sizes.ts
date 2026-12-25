@@ -29,10 +29,22 @@ export function gramsLabel(g: number): string {
   return `${g}g`
 }
 
-/** Label butang untuk satu varian: saiz berat jika ada, jika tidak nama varian asal. */
+/**
+ * Label butang untuk satu varian: saiz berat jika ada ("1kg"); jika tidak, nama varian TANPA nota kurungan harga seunit
+ * — tier gift box "10 kotak (RM4.90/kotak)" → "10 kotak" (nota itu dipapar berasingan oleh variantUnitNote).
+ */
 export function variantSizeLabel(v: Pick<ProductVariant, 'name'>): string {
   const g = variantGrams(v.name)
-  return g ? gramsLabel(g) : String(v.name ?? '').trim()
+  if (g) return gramsLabel(g)
+  const raw = String(v.name ?? '').trim()
+  const stripped = raw.replace(/\s*\((?:RM|rm)[^)]*\)\s*$/, '').trim()
+  return stripped || raw
+}
+
+/** Nota seunit dari kurungan nama varian: "10 kotak (RM4.90/kotak)" → "RM4.90/kotak"; tiada → null. */
+export function variantUnitNote(v: Pick<ProductVariant, 'name'>): string | null {
+  const m = String(v.name ?? '').match(/\(((?:RM|rm)[^)]*)\)\s*$/)
+  return m ? m[1].trim() : null
 }
 
 /** Minimum saiz pouch yang padan sebelum penapis FEATURED_GRAMS dipakai — buah "500g/1kg/2kg" (hanya 1kg padan) kekal 3 butang. */
@@ -49,8 +61,10 @@ export const POUCH_SIGNAL_GRAMS: readonly number[] = [100, 250]
  *    pertama ikut susunan sedia ada (susunan admin kekal bermakna).
  */
 export function splitFeaturedVariants<T extends Pick<ProductVariant, 'name' | 'is_active'>>(variants: T[]): { featured: T[]; rest: T[] } {
-  const active = variants.filter(v => v.is_active !== false)
-  const allWeight = active.length > 0 && active.every(v => variantGrams(v.name) !== null)
+  const active0 = variants.filter(v => v.is_active !== false)
+  const allWeight = active0.length > 0 && active0.every(v => variantGrams(v.name) !== null)
+  // Semua berat → susun menaik ikut gram (admin kadang letak 2kg sebelum 1kg; kad jiran jadi tak seragam).
+  const active = allWeight ? [...active0].sort((a, b) => (variantGrams(a.name) ?? 0) - (variantGrams(b.name) ?? 0)) : active0
   const byGrams = new Map<number, T>()
   if (allWeight) {
     for (const v of active) {
@@ -78,5 +92,3 @@ export const CHIP_LABEL_MAX = 12
 export function chipLabelsFit(featured: Pick<ProductVariant, 'name'>[]): boolean {
   return featured.length > 0 && featured.every(v => variantSizeLabel(v).length <= CHIP_LABEL_MAX)
 }
-
-
