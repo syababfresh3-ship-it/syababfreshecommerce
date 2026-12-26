@@ -3,9 +3,9 @@
 // Redesign v2 — kad produk grid (Zus-style): imej kotak + nama + harga + add.
 // 26 Dis 2026 (pemilik, selepas banding dua rupa): kad katalog KEKAL KOMPAK & SERAGAM untuk semua produk —
 // "Dari RM" + unit + satu butang tambah. Produk bervariasi: butang tambah buka panel saiz (sf-variant-sheet)
-// dengan butang saiz yang sama seperti kad kurma /shop, tanpa perlu ke page produk. Produk berdimensi
-// (variant_options) kekal ke page produk (pemilih dimensi ada di sana). Nama tetap 2 baris supaya harga &
-// butang sebaris dengan kad jiran.
+// (senarai baris nama varian · harga · tambah), tanpa perlu ke page produk — termasuk produk berdimensi
+// (nama varian sudah lengkap, cth "125Gram/pack · 1 Pack"; pemilik 26 Dis: jangan lompat ke page baharu).
+// Nama tetap 2 baris supaya harga & butang sebaris dengan kad jiran.
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Plus, Minus, Bell, Gift } from "lucide-react";
@@ -29,7 +29,6 @@ export function SfProductCard({ product }: { product: CardProduct }) {
     .filter((v) => v.is_active !== false)
     .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
   const hasVariants = variants.length > 0;
-  const hasDims = Array.isArray(product.variant_options) && product.variant_options.length > 0;
   const [sheet, setSheet] = useState(false);
   const mounted = useMounted();
   const items = useCartStore((s) => s.items);
@@ -95,11 +94,7 @@ export function SfProductCard({ product }: { product: CardProduct }) {
               : <p className="text-[10px] text-gray-400 mt-0.5">/{product.unit}</p>}
           </div>
 
-          {soldOut ? null : hasDims ? (
-            <Link href={`/products/${product.slug}`} className={addBtnCls} aria-label="Pilih saiz">
-              <Plus className="h-3.5 w-3.5" />
-            </Link>
-          ) : hasVariants ? (
+          {soldOut ? null : hasVariants ? (
             <button type="button" onClick={() => setSheet(true)} className={`${addBtnCls} relative`} aria-label={`Pilih saiz ${product.name}`} aria-haspopup="dialog">
               <Plus className="h-3.5 w-3.5" />
               {inCart > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 grid place-items-center rounded-full bg-gray-900 text-white text-[9px] font-bold">{inCart}</span>}
@@ -132,7 +127,7 @@ export function SfProductCard({ product }: { product: CardProduct }) {
         )}
       </div>
 
-      {sheet && hasVariants && !hasDims && (
+      {sheet && hasVariants && (
         <SfVariantSheet product={base} variants={variants} onClose={() => setSheet(false)} />
       )}
     </div>

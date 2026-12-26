@@ -2,14 +2,15 @@
 
 // Panel saiz dari bawah skrin untuk kad katalog kedai (26 Dis 2026, keputusan pemilik): kad kekal kompak
 // (gambar + nama + harga + butang tambah), tekan tambah pada produk bervariasi → panel ini. Pelanggan pilih saiz
-// & masuk troli tanpa buka page produk. Butang saiz (label pendek) atau baris penuh (label panjang) — kedua-dua
-// dari lib/variant-sizes supaya susunan sama dengan kad kurma /shop.
+// & masuk troli tanpa buka page produk. SATU rupa untuk semua produk (pemilik 26 Dis petang): senarai baris
+// nama varian penuh · harga · tambah/stepper — muat nama pendek ("1kg") dan panjang ("2 ctn + Free Jus…"),
+// termasuk produk berdimensi ("125Gram/pack · 1 Pack"). Susunan dari lib/variant-sizes (berat menaik / susunan admin).
 import { useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Plus, Minus, X, ChevronRight } from "lucide-react";
 import { useCartStore } from "@/lib/stores/cart";
-import { splitFeaturedVariants, variantSizeLabel, variantUnitNote, chipPrice, chipLabelsFit } from "@/lib/variant-sizes";
+import { splitFeaturedVariants, chipPrice } from "@/lib/variant-sizes";
 import type { Product, ProductVariant } from "@/types";
 
 const RED = "#E11D2A";
@@ -39,7 +40,6 @@ export function SfVariantSheet({ product, variants, onClose }: { product: Produc
   // Susunan sama seperti kad kurma: saiz pouch dahulu / berat menaik, selebihnya ikut susunan admin.
   const { featured, rest } = splitFeaturedVariants(variants);
   const ordered = [...featured, ...rest];
-  const asChips = chipLabelsFit(ordered);
 
   // Portal ke <body>: kad duduk dalam bekas ber-transform (animasi katalog) → `fixed` diukur dari bekas itu, panel
   // terkurung di kawasan grid & ditindih bar kategori (laporan pemilik 26 Dis, iPhone). Melalui body ia tutup seluruh skrin.
@@ -69,60 +69,29 @@ export function SfVariantSheet({ product, variants, onClose }: { product: Produc
         </div>
 
         <div className="p-4 overflow-y-auto">
-          {asChips ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" role="group" aria-label={`Saiz ${product.name}`}>
-              {ordered.map((v) => {
-                const q = qtyOf(v.id);
-                const out = isOut(v);
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    disabled={out}
-                    onClick={() => addItem(product, 1, v)}
-                    aria-label={`Tambah ${v.name} ${chipPrice(Number(v.price))}`}
-                    className={`relative min-w-0 text-left rounded-xl border px-3 py-2.5 leading-tight active:scale-95 transition disabled:opacity-50 ${q > 0 ? "border-[#E11D2A] bg-[#FDECEC]" : "border-gray-200 bg-white hover:border-gray-400"}`}
-                  >
-                    <span className="block text-[12px] font-bold text-gray-700 truncate">{variantSizeLabel(v)}</span>
-                    <span className="block text-[14px] font-extrabold tabular-nums tracking-tight truncate" style={{ color: out ? "#9CA3AF" : RED }}>{out ? "Habis" : chipPrice(Number(v.price))}</span>
-                    {!out && variantUnitNote(v) && <span className="block text-[10px] text-gray-400 truncate">{variantUnitNote(v)}</span>}
-                    {q > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 grid place-items-center rounded-full text-white text-[10px] font-bold" style={{ background: RED }}>{q}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-
-          {/* Baris penuh: label panjang (promo "2 ctn + Free …"), atau saiz butang yang sudah dalam troli (untuk kurangkan) */}
-          {(() => {
-            const rows = asChips ? ordered.filter((v) => qtyOf(v.id) > 0) : ordered;
-            if (!rows.length) return null;
-            return (
-              <ul className={`${asChips ? "mt-3 border-t border-gray-100 pt-3" : ""} space-y-2`} aria-label={asChips ? "Dalam troli" : `Saiz ${product.name}`}>
-                {rows.map((v) => {
-                  const q = qtyOf(v.id);
-                  const out = isOut(v);
-                  return (
-                    <li key={v.id} className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className={`text-[13px] font-bold leading-tight ${out ? "text-gray-400 line-through" : "text-gray-800"}`}>{v.name}</p>
-                        <p className="text-[13px] font-extrabold tabular-nums" style={{ color: out ? "#9CA3AF" : RED }}>
-                          {chipPrice(Number(v.price))}
-                          {v.compare_price != null && Number(v.compare_price) > Number(v.price) && (
-                            <span className="ml-1 text-[11px] font-semibold text-gray-400 line-through">RM{Number(v.compare_price).toFixed(2)}</span>
-                          )}
-                        </p>
-                      </div>
-                      {out ? <span className="text-[11px] font-bold text-gray-400">Habis</span>
-                        : q === 0 ? (
-                          <button type="button" onClick={() => addItem(product, 1, v)} className="shrink-0 h-9 w-9 grid place-items-center rounded-full text-white shadow-[0_4px_12px_rgba(225,29,42,0.32)] active:scale-90 transition" style={{ background: RED }} aria-label={`Tambah ${v.name}`}><Plus className="h-4 w-4" /></button>
-                        ) : <Stepper qty={q} onDec={() => updateQuantity(product.id, q - 1, v.id)} onInc={() => updateQuantity(product.id, q + 1, v.id)} />}
-                    </li>
-                  );
-                })}
-              </ul>
-            );
-          })()}
+          <ul className="space-y-2" aria-label={`Saiz ${product.name}`}>
+            {ordered.map((v) => {
+              const q = qtyOf(v.id);
+              const out = isOut(v);
+              return (
+                <li key={v.id} className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 ${q > 0 ? "border-[#E11D2A] bg-[#FDECEC]" : "border-gray-200"}`}>
+                  <div className="min-w-0">
+                    <p className={`text-[13px] font-bold leading-tight ${out ? "text-gray-400 line-through" : "text-gray-800"}`}>{v.name}</p>
+                    <p className="text-[13px] font-extrabold tabular-nums mt-0.5" style={{ color: out ? "#9CA3AF" : RED }}>
+                      {out ? "Habis stok" : chipPrice(Number(v.price))}
+                      {!out && v.compare_price != null && Number(v.compare_price) > Number(v.price) && (
+                        <span className="ml-1 text-[11px] font-semibold text-gray-400 line-through">RM{Number(v.compare_price).toFixed(2)}</span>
+                      )}
+                    </p>
+                  </div>
+                  {out ? null
+                    : q === 0 ? (
+                      <button type="button" onClick={() => addItem(product, 1, v)} className="shrink-0 h-9 w-9 grid place-items-center rounded-full text-white shadow-[0_4px_12px_rgba(225,29,42,0.32)] active:scale-90 transition" style={{ background: RED }} aria-label={`Tambah ${v.name}`}><Plus className="h-4 w-4" /></button>
+                    ) : <Stepper qty={q} onDec={() => updateQuantity(product.id, q - 1, v.id)} onInc={() => updateQuantity(product.id, q + 1, v.id)} />}
+                </li>
+              );
+            })}
+          </ul>
         </div>
 
         <div className="p-3 border-t border-gray-100 flex items-center justify-between gap-2">
