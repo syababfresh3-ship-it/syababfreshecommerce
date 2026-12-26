@@ -5,6 +5,7 @@
 // & masuk troli tanpa buka page produk. Butang saiz (label pendek) atau baris penuh (label panjang) — kedua-dua
 // dari lib/variant-sizes supaya susunan sama dengan kad kurma /shop.
 import { useEffect, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Plus, Minus, X, ChevronRight } from "lucide-react";
 import { useCartStore } from "@/lib/stores/cart";
@@ -40,6 +41,8 @@ export function SfVariantSheet({ product, variants, onClose }: { product: Produc
   const ordered = [...featured, ...rest];
   const asChips = chipLabelsFit(ordered);
 
+  // Portal ke <body>: kad duduk dalam bekas ber-transform (animasi katalog) → `fixed` diukur dari bekas itu, panel
+  // terkurung di kawasan grid & ditindih bar kategori (laporan pemilik 26 Dis, iPhone). Melalui body ia tutup seluruh skrin.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", onKey);
@@ -48,10 +51,11 @@ export function SfVariantSheet({ product, variants, onClose }: { product: Produc
     return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
   }, [onClose]);
 
-  return (
-    <div className="fixed inset-0 z-[60] flex items-end sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-label={`Pilih saiz ${product.name}`}>
+  if (!mounted) return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-end sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-label={`Pilih saiz ${product.name}`}>
       <button type="button" aria-label="Tutup" onClick={onClose} className="absolute inset-0 bg-black/40" />
-      <div className="relative w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[85vh] flex flex-col">
+      <div className="relative w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[85vh] flex flex-col pb-[env(safe-area-inset-bottom)]">
         <div className="flex items-start gap-3 p-4 pb-3 border-b border-gray-100">
           {product.image_url && (
             // eslint-disable-next-line @next/next/no-img-element
@@ -130,6 +134,7 @@ export function SfVariantSheet({ product, variants, onClose }: { product: Produc
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
