@@ -4,18 +4,20 @@
 // "tak pening kalau cross 2 sistem"). Fungsi: draf/keluarkan (nombor dari siri Refrens bila env ada),
 // PDF, email, pautan klien, duplicate, batal, apply ke gift order, jadi invois Refrens, sejarah.
 // Dikunci selepas diterima/dibatalkan/jadi invois (isEditable). Pengesahan dua-langkah inline.
+// "Betulkan invois" (converted + invois Refrens UNPAID, tiada bayaran/e-Invois): borang dibuka semula, perubahan hanya
+// disimpan bila invois BARU berjaya dicipta di Refrens; invois lama dibatalkan selepas itu (lib/invoice-fix-core).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { ChevronLeft, Loader2, Plus, Trash2, X, ArrowUp, ArrowDown, Send, FileText, Link2, Copy, Ban, Mail, Search, Gift, Receipt, RefreshCw, ExternalLink, RotateCcw, Save, MessageCircle } from 'lucide-react'
+import { ChevronLeft, Loader2, Plus, Trash2, X, ArrowUp, ArrowDown, Send, FileText, Link2, Copy, Ban, Mail, Search, Gift, Receipt, RefreshCw, ExternalLink, RotateCcw, Save, MessageCircle, Wrench, AlertTriangle } from 'lucide-react'
 import { SendDocDialog, type DocKind, type SendChannel } from './send-doc-dialog'
 import { BANKS, DEFAULT_BANK_KEY, SELLER } from '@/lib/seller'
 import { ItemNameInput } from '@/components/admin/item-name-input'
 import { GiftPriceCalculator } from '@/components/admin/gift-price-calculator'
 import { ringgitInWords } from '@/lib/number-words'
 import {
-  DEFAULT_NOTE, DEFAULT_TERMS, QUOTATION_HANDOFF_KEY, UNITS, VALID_DAYS, addDays, calcTotals, isEditable, rm, statusLabel,
+  DEFAULT_NOTE, DEFAULT_TERMS, QUOTATION_HANDOFF_KEY, UNITS, VALID_DAYS, addDays, calcTotals, isEditable, pendingOldInvoiceCancel, rm, statusLabel,
   type Quotation, type QuotationClient, type QuotationEvent, type QuotationInvoiceRef, type QuotationItem,
 } from '@/lib/quotation'
 
@@ -29,6 +31,8 @@ interface Form {
   source_type: string | null; source_id: string | null
 }
 type Loaded = Quotation & { events?: QuotationEvent[]; expired?: boolean; invoice?: QuotationInvoiceRef | null; refrens_quotation?: QuotationInvoiceRef | null; refrens_configured?: boolean; deal?: { id: string; stage: string } | null }
+// Mod "Betulkan invois" — dari GET /invoice/fix (status & bayaran disegarkan dari Refrens dahulu)
+interface FixSession { expected_updated_at: string; invoice: QuotationInvoiceRef; paid: number; einvoice: 'present' | 'none' | 'unknown'; needsEInvoiceConfirm: boolean; warnings: string[]; oldTotal: number }
 interface CustomerHit { source?: 'web' | 'refrens'; id: string | null; refrens_id?: string | null; name: string | null; phone_norm: string | null; email: string | null; address: string | null; company?: string | null; company_reg_no?: string | null; tin?: string | null; billing_address?: string | null }
 
 const inp = 'border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm bg-white w-full focus:outline-none focus:ring-2 focus:ring-gray-900 disabled:bg-gray-50 disabled:text-gray-500'
@@ -47,6 +51,7 @@ const EVENT_LABEL: Record<string, string> = {
   whatsapped: 'Dihantar WhatsApp', invoice_whatsapped: 'Invois dihantar WhatsApp', invoice_emailed: 'Invois diemail',
   rejected: 'Ditolak', cancelled: 'Dibatalkan', applied_gift_order: 'Dipakai ke gift order', duplicated: 'Diduplikat',
   converted: 'Jadi invois (Refrens)', invoice_synced: 'Status invois disegarkan', refrens_quotation: 'Sebut harga dicipta di Refrens', refrens_quotation_cancelled: 'Sebut harga Refrens dibatalkan',
+  invoice_replaced: 'Invois diganti (Betulkan invois)', invoice_old_cancelled: 'Invois lama dibatalkan di Refrens', invoice_old_cancel_failed: 'Invois lama GAGAL dibatalkan di Refrens',
 }
 const n2 = (v: string) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const fmtDT = (v: string | null) => v ? new Date(v).toLocaleString('en-MY', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
@@ -98,6 +103,9 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
   const [confirmIssue, setConfirmIssue] = useState(false)
   const [showNotes, setShowNotes] = useState(true)
   const [calcOpen, setCalcOpen] = useState(false)
+  const [fix, setFix] = useState<FixSession | null>(null)          // mod Betulkan invois aktif
+  const [fixConfirmNoEInvoice, setFixConfirmNoEInvoice] = useState(false)
+  const [fixReview, setFixReview] = useState(false)                 // langkah 2: tunjuk jumlah lama vs baru + sahkan
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Pra-isi dari Kalkulator Custom Gift: undefined = belum dibaca; null = tiada. Disimpan dalam ref supaya larian kedua
   // effect (StrictMode dev) guna nilai yang sama — sessionStorage sudah dibuang selepas bacaan pertama.
@@ -149,7 +157,8 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
     return () => { if (searchTimer.current) clearTimeout(searchTimer.current) }
   }, [search])
 
-  const editable = !loaded || isEditable(loaded)
+  const editable = !loaded || isEditable(loaded) || !!fix
+  const pendingOld = useMemo(() => pendingOldInvoiceCancel(loaded?.events), [loaded?.events])
   const totals = useMemo(() => form ? calcTotals(
     form.items.map(i => ({ name: i.name, description: null, qty: n2(i.qty), unit: i.unit, rate: n2(i.rate) } as QuotationItem)),
     n2(form.discount), form.charges.map(c => ({ label: c.label, amount: n2(c.amount) })),
@@ -230,6 +239,42 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
       toast.success(`Status Refrens: ${j.invoice?.status ?? '—'}`); await load()
     } finally { setBusy(null) }
   }
+  // ── Betulkan invois (sebut harga converted, invois Refrens belum dibayar) ──
+  async function startFix() {
+    setBusy('fix')
+    try {
+      const res = await fetch(`/api/admin/quotations/${id}/invoice/fix`)
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) { toast.error(j.error ?? 'Gagal semak invois'); return }
+      // Status/bayaran disegarkan dari Refrens oleh GET — muat semula paparan invois dahulu
+      if (!j.eligible) { toast.error(`Tidak boleh dibetulkan: ${(j.reasons as string[] ?? []).join(' · ')}`); await load(); return }
+      setFix({ expected_updated_at: j.expected_updated_at, invoice: j.invoice, paid: Number(j.paid) || 0, einvoice: j.einvoice, needsEInvoiceConfirm: !!j.needsEInvoiceConfirm, warnings: j.warnings ?? [], oldTotal: Number(j.invoice?.total ?? loaded?.total ?? 0) })
+      setFixConfirmNoEInvoice(false); setFixReview(false)
+      toast.success(`Mod pembetulan: invois ${j.invoice?.number} (${j.invoice?.status}) — edit borang, kemudian Semak & cipta invois baru`)
+    } finally { setBusy(null) }
+  }
+  function cancelFix() { setFix(null); setFixReview(false); setFixConfirmNoEInvoice(false); if (loaded) setForm(toForm(loaded)) }
+  async function submitFix() {
+    if (!form || !fix || busy) return
+    setBusy('fixsubmit')
+    try {
+      const res = await fetch(`/api/admin/quotations/${id}/invoice/fix`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...toPayload(form), expected_updated_at: fix.expected_updated_at, confirm_no_einvoice: fixConfirmNoEInvoice }) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        // Gagal: invois lama tidak diusik (kecuali stage 'save' — invois baharu wujud di Refrens; mesej pelayan sebut nombor). Keluar mod supaya tak tekan dua kali.
+        toast.error(j.error ?? 'Gagal betulkan invois', { duration: 15000 })
+        setFix(null); setFixReview(false); await load(); return
+      }
+      toast.success(`Invois baharu ${j.invoice?.number} dicipta (${rm(j.old_total)} → ${rm(j.new_total)})`)
+      if (j.warning) toast.warning(j.warning, { duration: 20000 })
+      else toast.success(`Invois lama ${j.old_invoice?.number} dibatalkan di Refrens`)
+      setFix(null); setFixReview(false); await load()
+    } catch (e) { toast.error((e as Error).message) } finally { setBusy(null) }
+  }
+  async function retryCancelOld() {
+    const j = await act('retrycancel', `/api/admin/quotations/${id}/invoice/fix`, { retry_cancel_old: true })
+    if (j?.ok) { toast.success(`Invois lama ${j.cancelled} dibatalkan di Refrens`); await load() }
+  }
   async function removeDraft() {
     setBusy('delete')
     try { await api(`/api/admin/quotations/${id}`, { method: 'DELETE' }); toast.success('Draf dipadam'); router.push('/admin/quotations') }
@@ -246,12 +291,18 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
   const c = form.client
   const bank = BANKS[(form.bank_key as keyof typeof BANKS)] ?? BANKS[DEFAULT_BANK_KEY]
   const canIssue = editable && !issued && !!(c.company || c.name) && form.items.some(i => i.name.trim() && n2(i.qty) > 0)
+  const canFixSubmit = !!fix && !!(c.company || c.name) && form.items.some(i => i.name.trim() && n2(i.qty) > 0)
+  const canStartFix = loaded?.status === 'converted' && !!loaded.invoice && !['PAID', 'PARTIAL', 'CANCELED', 'CANCELLED'].includes((loaded.invoice.status ?? '').toUpperCase())
   const refrensOn = loaded ? loaded.refrens_configured !== false : true
 
   // Butang utama gaya Refrens: Save As Draft · Save & Continue (= keluarkan → nombor Refrens)
   const primaryActions = (
     <div className="flex flex-wrap items-center gap-2">
-      {editable && <button type="button" onClick={() => save(false)} disabled={!!busy} className={btnGhost}>{busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{issued ? 'Save' : 'Save As Draft'}</button>}
+      {editable && !fix && <button type="button" onClick={() => save(false)} disabled={!!busy} className={btnGhost}>{busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{issued ? 'Save' : 'Save As Draft'}</button>}
+      {fix && <>
+        <button type="button" onClick={() => setFixReview(true)} disabled={!!busy || !canFixSubmit} title={!canFixSubmit ? 'Isi nama klien & sekurang-kurangnya satu item' : undefined} className={btnPrimary}><Receipt className="h-4 w-4" />Semak &amp; cipta invois baru</button>
+        <button type="button" onClick={cancelFix} disabled={!!busy} className={btnGhost}><X className="h-4 w-4" />Batal pembetulan</button>
+      </>}
       {!issued && (confirmIssue
         ? <span className="inline-flex items-center gap-2 text-sm"><span className="text-gray-600">{refrensOn ? `Cipta sebut harga di Refrens (${rm(totals?.total ?? 0)}) & keluarkan?` : `Keluarkan (${rm(totals?.total ?? 0)})?`}</span><button type="button" onClick={() => save(true)} disabled={!!busy} className="font-bold text-gray-900 inline-flex items-center gap-1">{busy === 'issue' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Yes</button><button type="button" onClick={() => setConfirmIssue(false)} className="text-gray-500">No</button></span>
         : <button type="button" onClick={() => setConfirmIssue(true)} disabled={!canIssue || !!busy} className={btnPrimary}><Send className="h-4 w-4" />Save &amp; Continue</button>)}
@@ -334,9 +385,51 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
           <div className="flex flex-wrap items-center gap-2 mt-2">
             <button type="button" onClick={() => setSendDoc({ doc: 'invoice' })} className={btnGhost}><MessageCircle className="h-4 w-4" />WhatsApp invois</button>
             <button type="button" onClick={() => setSendDoc({ doc: 'invoice', channel: 'email' })} className={btnGhost}><Mail className="h-4 w-4" />Email invois</button>
+            {canStartFix && !fix && <button type="button" onClick={startFix} disabled={!!busy || !refrensOn} title="Invois belum dibayar & tiada e-Invois → edit sebut harga, cipta invois baharu, batalkan yang lama" className={btnGhost}>{busy === 'fix' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wrench className="h-4 w-4" />}Betulkan invois</button>}
             <span className="text-[11px] text-gray-400">PDF Refrens + jumlah, deposit & butiran bank.</span>
           </div>
-          <p className="text-[11px] text-gray-400 mt-2">Bayaran, e-Invois LHDN dan perakaunan diurus dalam Refrens. Status ditarik bila Segarkan ditekan.</p>
+          <p className="text-[11px] text-gray-400 mt-2">Bayaran, e-Invois LHDN dan perakaunan diurus dalam Refrens. Status ditarik bila Segarkan ditekan.{canStartFix ? ' Tersilap kandungan/jumlah? Betulkan invois — hanya selagi invois belum dibayar dan belum ada e-Invois.' : ''}</p>
+          {pendingOld && (
+            <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 flex flex-wrap items-center gap-2" role="alert">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span className="flex-1 min-w-[200px]"><b>Invois lama {pendingOld.number} belum dibatalkan di Refrens</b> selepas pembetulan{pendingOld.error ? ` (${pendingOld.error})` : ''}. Batalkan di Refrens atau cuba lagi — jika tidak, klien nampak dua invois.</span>
+              <button type="button" onClick={retryCancelOld} disabled={!!busy} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700 disabled:opacity-50">{busy === 'retrycancel' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ban className="h-3.5 w-3.5" />}Cuba batal lagi</button>
+            </div>
+          )}
+        </div>
+      )}
+      {fix && (
+        <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-4" role="region" aria-label="Mod pembetulan invois">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-sm font-bold text-amber-900 inline-flex items-center gap-1.5"><Wrench className="h-4 w-4" />Mod pembetulan invois {fix.invoice.number} <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white text-amber-800 border border-amber-200">{fix.invoice.status}</span></p>
+              <p className="text-xs text-amber-800 mt-1">Edit borang di bawah. Tiada apa disimpan sehingga invois <b>baharu</b> berjaya dicipta di Refrens; selepas itu invois lama {fix.invoice.number} dibatalkan automatik. Nombor sebut harga {loaded?.quote_number} kekal; pautan klien, WhatsApp & email akan guna invois dan jumlah baharu.</p>
+            </div>
+            <div className="text-right text-sm">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-amber-700">Jumlah</p>
+              <p className="font-mono text-gray-600">Lama <span className="line-through">{rm(fix.oldTotal)}</span></p>
+              <p className="font-mono font-black text-gray-900">Baru {rm(totals?.total ?? 0)}</p>
+            </div>
+          </div>
+          {fix.warnings.map((w, i) => <p key={i} className="mt-2 text-xs text-amber-900 bg-white border border-amber-200 rounded-lg px-3 py-2 inline-flex items-start gap-1.5"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />{w}</p>)}
+          {fix.needsEInvoiceConfirm && (
+            <label className="mt-2 flex items-start gap-2 text-xs text-gray-800 cursor-pointer"><input type="checkbox" checked={fixConfirmNoEInvoice} onChange={e => setFixConfirmNoEInvoice(e.target.checked)} className="accent-gray-900 h-4 w-4 mt-0.5" /><span>Saya sudah semak di Refrens: invois {fix.invoice.number} <b>belum</b> dihantar sebagai e-Invois LHDN.</span></label>
+          )}
+          {fixReview && (
+            <div className="mt-3 rounded-lg border border-gray-900 bg-white p-3 text-sm">
+              <p className="font-bold text-gray-900">Sahkan pembetulan</p>
+              <ul className="mt-1 text-xs text-gray-700 space-y-0.5 list-disc pl-4">
+                <li>Cipta invois <b>baharu</b> di Refrens: <span className="font-mono font-bold">{rm(totals?.total ?? 0)}</span> (lama {rm(fix.oldTotal)}{totals && Math.abs(totals.total - fix.oldTotal) > 0.004 ? `, beza ${totals.total > fix.oldTotal ? '+' : '−'}${rm(Math.abs(totals.total - fix.oldTotal))}` : ', jumlah sama'}).</li>
+                <li>Kemudian batalkan invois lama <b>{fix.invoice.number}</b> di Refrens. Jika batal gagal, anda akan diberi amaran dengan nombor itu.</li>
+                <li>Deal Pipeline Gift: amaun dikemas kini, peringkat tidak berubah. Sejarah mencatat siapa, bila, nombor lama & baharu.</li>
+              </ul>
+              {fix.needsEInvoiceConfirm && !fixConfirmNoEInvoice && <p className="mt-2 text-xs text-red-700">Tandakan pengesahan e-Invois di atas dahulu.</p>}
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <button type="button" onClick={submitFix} disabled={!!busy || !canFixSubmit || (fix.needsEInvoiceConfirm && !fixConfirmNoEInvoice)} className={btnPrimary}>{busy === 'fixsubmit' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Receipt className="h-4 w-4" />}Ya, cipta invois baru &amp; batalkan {fix.invoice.number}</button>
+                <button type="button" onClick={() => setFixReview(false)} disabled={!!busy} className={btnGhost}>Kembali edit</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
       {sendDoc && id && <SendDocDialog quotationId={id} doc={sendDoc.doc} initialChannel={sendDoc.channel} onClose={() => setSendDoc(null)} onSent={load} />}
@@ -562,7 +655,7 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
       </div>
 
       {editable ? <div className="flex justify-end">{primaryActions}</div>
-        : <p className="text-xs text-gray-500">Sebut harga ini dikunci. Guna Duplicate untuk versi baharu.</p>}
+        : <p className="text-xs text-gray-500">Sebut harga ini dikunci. Guna Duplicate untuk versi baharu{canStartFix ? ', atau Betulkan invois (dalam panel Invois Refrens) jika invois belum dibayar' : ''}.</p>}
 
       {loaded?.events && loaded.events.length > 0 && (
         <div className={card}>

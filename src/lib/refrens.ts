@@ -202,14 +202,18 @@ export const createInvoiceSmart = (parts: InvoiceParts) => createDocumentSmart({
 export function quotationPartsFromQuotation(q: Quotation): InvoiceParts {
   return { client: q.client, items: q.items, discount: q.discount, charges: q.charges, terms: q.terms, billType: 'QUOTATION', title: 'Quotation', dueDate: q.valid_until ?? undefined, notes: q.notes ?? null }
 }
-export function invoicePayloadFromQuotation(q: Quotation, opts: { dueDays?: number; title?: string } = {}) {
-  return buildInvoicePayload({ client: q.client, items: q.items, discount: q.discount, charges: q.charges, terms: q.terms, dueDays: opts.dueDays, refNumber: q.quote_number, title: opts.title })
+export function invoicePayloadFromQuotation(q: Quotation, opts: { dueDays?: number; title?: string; subtitle?: string | null } = {}) {
+  return buildInvoicePayload({ client: q.client, items: q.items, discount: q.discount, charges: q.charges, terms: q.terms, dueDays: opts.dueDays, refNumber: q.quote_number, title: opts.title, subtitle: opts.subtitle ?? undefined })
 }
 
-export async function createInvoice(payload: Record<string, unknown>): Promise<RefrensInvoice> {
+/** Cipta invois di Refrens (tulis ke akaun SEBENAR). `idempotencyKey` pilihan — header sama seperti recordPayment;
+ *  pertahanan tambahan terhadap klik berganda (kunci utama tetap di DB website). */
+export async function createInvoice(payload: Record<string, unknown>, idempotencyKey?: string): Promise<RefrensInvoice> {
   const { urlKey } = refrensConfig()!
-  return call<RefrensInvoice>(paths.invoices(urlKey), { method: 'POST', body: JSON.stringify(payload) })
+  return call<RefrensInvoice>(paths.invoices(urlKey), { method: 'POST', body: JSON.stringify(payload), headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {} })
 }
+/** Jumlah bayaran sah (tidak termasuk yang dibuang) — untuk semakan "Betulkan invois" & Pipeline. */
+export const paidTotal = (payments: RefrensPayment[]) => Math.round(payments.filter(p => !p.isRemoved).reduce((s, p) => s + (Number(p.amount) || 0), 0) * 100) / 100
 export async function getInvoice(id: string): Promise<RefrensInvoice> {
   const { urlKey } = refrensConfig()!
   return call<RefrensInvoice>(`${paths.invoices(urlKey)}/${encodeURIComponent(id)}`)

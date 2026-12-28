@@ -1,6 +1,6 @@
 // Pipeline Gift Kurma — helper server (jadual gift_deals/gift_deal_events, migration 147).
 // Hook dari modul sebut harga adalah best-effort: jadual tiada / ralat → sebut harga tetap jalan.
-import { invoiceRefFromEvents, type Quotation, type QuotationInvoiceRef } from '@/lib/quotation'
+import { INVOICE_REF_EVENT_TYPES, invoiceRefFromEvents, type Quotation, type QuotationInvoiceRef } from '@/lib/quotation'
 import {
   ALL_STAGES, type DealEvent, type DealOwner, type DealQuotationInfo, type DealRow, type DealStage, type GiftDeal,
   advanceStage, balanceDue, dealAlerts, dealTitle, depositDue, r2, stageAfterBalance, stageAfterDelivered, stageAfterDeposit, stageAfterInvoice,
@@ -42,7 +42,7 @@ async function attach(sb: SB, deals: GiftDeal[]): Promise<DealRow[]> {
   if (qids.length) {
     const { data: qs } = await sb.from('quotations').select('id, quote_number, status, valid_until, issued_at, share_token').in('id', qids)
     for (const q of qs ?? []) quotes.set(q.id, { quote_number: q.quote_number, status: q.status, valid_until: q.valid_until, issued_at: q.issued_at, share_token: q.share_token })
-    const { data: evs } = await sb.from('quotation_events').select('quotation_id, type, meta, created_at').in('quotation_id', qids).in('type', ['converted', 'invoice_synced']).order('created_at', { ascending: false })
+    const { data: evs } = await sb.from('quotation_events').select('quotation_id, type, meta, created_at').in('quotation_id', qids).in('type', [...INVOICE_REF_EVENT_TYPES]).order('created_at', { ascending: false })
     const byQ = new Map<string, Row[]>()
     for (const ev of evs ?? []) { const arr = byQ.get(ev.quotation_id) ?? []; arr.push(ev); byQ.set(ev.quotation_id, arr) }
     for (const [qid, arr] of byQ) { const ref = invoiceRefFromEvents(arr as never); if (ref) invoices.set(qid, ref) }
@@ -205,6 +205,16 @@ export async function markDealInvoice(sb: SB, quotationId: string, invoiceNumber
   try {
     await sb.from('gift_deals').update({ stage, updated_at: new Date().toISOString() }).eq('id', d.id)
     await logDealEvent(sb, d.id, 'stage', { to: stage, invoice: invoiceNumber }, actor)
+  } catch { /* best-effort */ }
+}
+/** "Betulkan invois": invois Refrens diganti — amaun deal ikut jumlah baharu sahaja. Peringkat TIDAK berundur,
+ *  tiada deal baharu (deal dicari ikut quotation_id). Best-effort. */
+export async function markDealInvoiceReplaced(sb: SB, quotationId: string, p: { oldNumber: string; newNumber: string; newTotal: number }, actor: string | null) {
+  const d = await dealByQuotation(sb, quotationId); if (!d) return
+  try {
+    const amount = r2(p.newTotal)
+    if (Math.abs(amount - d.amount) > 0.001) await sb.from('gift_deals').update({ amount, updated_at: new Date().toISOString() }).eq('id', d.id)
+    await logDealEvent(sb, d.id, 'edited', { invoice_replaced: { from: p.oldNumber, to: p.newNumber }, amount_from: d.amount, amount_to: amount }, actor)
   } catch { /* best-effort */ }
 }
 export async function markDealLost(sb: SB, quotationId: string, reason: string, actor: string | null) {
