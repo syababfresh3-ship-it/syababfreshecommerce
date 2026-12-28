@@ -65,11 +65,29 @@ export function refrensQuotationRefFromEvents(events: QuotationEvent[] | null | 
   const ev = [...events].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).find(e => e.type === 'refrens_quotation' && (e.meta as { quotation?: unknown })?.quotation)
   return ev ? ((ev.meta as { quotation: QuotationInvoiceRef }).quotation) : null
 }
+/** Jenis event yang membawa `meta.invoice` (rujukan invois Refrens semasa). 'invoice_replaced' = "Betulkan invois"
+ *  (invois lama dibatalkan, yang baharu dalam meta.invoice; lama dalam meta.old_invoice). Pakai senarai ini dalam
+ *  setiap query `.in('type', …)` supaya penggantian nampak di senarai & Pipeline. */
+export const INVOICE_REF_EVENT_TYPES = ['converted', 'invoice_synced', 'invoice_replaced'] as const
 export function invoiceRefFromEvents(events: QuotationEvent[] | null | undefined): QuotationInvoiceRef | null {
   if (!events?.length) return null
   const sorted = [...events].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
-  const ev = sorted.find(e => (e.type === 'converted' || e.type === 'invoice_synced') && e.meta && typeof e.meta === 'object' && (e.meta as { invoice?: unknown }).invoice)
+  const ev = sorted.find(e => (INVOICE_REF_EVENT_TYPES as readonly string[]).includes(e.type) && e.meta && typeof e.meta === 'object' && (e.meta as { invoice?: unknown }).invoice)
   return ev ? ((ev.meta as { invoice: QuotationInvoiceRef }).invoice) : null
+}
+/** Penggantian invois terakhir ("Betulkan invois") yang invois lamanya masih BELUM berjaya dibatalkan di Refrens —
+ *  untuk amaran kekal di editor. Event 'invoice_old_cancelled' selepasnya memadam amaran. */
+export function pendingOldInvoiceCancel(events: QuotationEvent[] | null | undefined): { number: string; id: string; error: string | null } | null {
+  if (!events?.length) return null
+  const sorted = [...events].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+  const rep = sorted.find(e => e.type === 'invoice_replaced')
+  if (!rep) return null
+  const old = (rep.meta as { old_invoice?: { number?: string; id?: string } }).old_invoice
+  if (!old?.id || !old.number) return null
+  const after = sorted.filter(e => e.created_at >= rep.created_at && e.id !== rep.id)
+  if (after.some(e => e.type === 'invoice_old_cancelled' && (e.meta as { number?: string }).number === old.number)) return null
+  const fail = after.find(e => e.type === 'invoice_old_cancel_failed' && (e.meta as { number?: string }).number === old.number)
+  return { number: old.number, id: old.id, error: fail ? String((fail.meta as { error?: string }).error ?? '') || null : null }
 }
 
 // Lalai (disalin dari sebut harga Refrens pemilik, 24 Okt 2026).

@@ -285,6 +285,16 @@ Aliran penuh satu deal: **WhatsApp → Sebut harga → klien minta invois → Co
 3. Isi **No. PO/LO** klien (korporat/kerajaan) dalam panel deal.
 4. Perlu invois tanpa sebut harga (jualan terus)? **Invois Refrens → Cipta invois**.
 
+#### 6.3a Tersilap selepas Convert to Invoice — **Betulkan invois**
+Sebut harga yang dah jadi invois terkunci. Kalau klien minta ubah kuantiti/harga/alamat **sebelum bayar**, guna **Betulkan invois** (dalam panel *Invois Refrens*) — jangan edit di Refrens dan jangan buat sebut harga baharu untuk deal yang sama.
+1. Tekan **Betulkan invois**. Sistem tarik status & bayaran terkini dari Refrens dahulu. Butang hanya jalan bila invois **UNPAID**, **tiada bayaran** direkod, dan **tiada e-Invois LHDN**. Sudah ada bayaran / sudah dibatalkan / sudah ada e-Invois → kekal terkunci (bayaran: selesaikan di Refrens dengan nota kredit; dibatalkan: Duplicate → convert semula).
+2. API Refrens **tidak tunjuk** status e-Invois → amaran dipapar. **Semak di Refrens** dahulu bahawa invois lama belum dihantar ke LHDN, kemudian tandakan kotak pengesahan. Jangan tanda kalau tak pasti.
+3. Borang terbuka (mod kuning). Edit item/jumlah/klien seperti biasa — **tiada apa disimpan lagi**. Tak jadi? **Batal pembetulan** (borang kembali asal).
+4. **Semak & cipta invois baru** → paparan jumlah **lama vs baru** → **Ya, cipta invois baru & batalkan <nombor lama>**. Tekan **sekali** sahaja; klik berganda ditolak oleh sistem.
+5. Urutan sistem: cipta invois **baharu** di Refrens → simpan perubahan di website → kemas kini amaun deal Pipeline (peringkat tak berubah, tiada deal baharu) → **batalkan invois lama**. Cipta gagal = tiada apa berubah, invois lama kekal. Batal lama gagal = amaran merah kekal dengan nombor invois lama + butang **Cuba batal lagi**; batalkan sendiri di Refrens jika masih gagal — jangan biar klien nampak dua invois.
+6. Selepas itu: nombor sebut harga STSB kekal, tetapi pautan `/q/<token>`, **WhatsApp invois** dan **Email invois** guna invois & jumlah **baharu**. Hantar semula invois kepada klien. Sejarah mencatat *Invois diganti* (siapa, bila, nombor lama & baharu) dan *Invois lama dibatalkan*.
+7. Salinan **sebut harga** di Refrens (STSB…) **tidak** dikemas kini oleh pembetulan ini — rujukan rasmi ialah sebut harga di website dan invois baharu.
+
 ### 6.4 Deposit masuk (bank transfer)
 1. **Pipeline Gift** → buka deal → **Tanda deposit dibayar**: jumlah (terisi), tarikh, kaedah *Pindahan bank*, rujukan dari resit.
 2. Biar **"Rekod juga pada invois Refrens"** bertanda — status invois Refrens ikut bertukar, tiada kerja dua kali.
@@ -301,7 +311,7 @@ Aliran penuh satu deal: **WhatsApp → Sebut harga → klien minta invois → Co
 - Setiap deal mesti ada **Tindakan seterusnya + tarikh**. Kad bertanda amaran bila: tiada respons 3 hari, hampir luput, deposit belum masuk, artwork belum OK < 14 hari, lewat hantar, baki tertunggak 7/14 hari.
 - Deal milik **sales yang keluarkan sebut harga** (boleh tukar di panel). Guna **akaun admin sendiri** — jangan kongsi akaun. Penapis **Deal saya** di Pipeline.
 - **Sales ≠ PIC pack.** Sales jaga klien & bayaran; PIC pack (team packer) jaga pek siap ikut *Tarikh perlu hantar*. Satu deal, satu PIC pack. Sales yang tetapkan PIC dari senarai packer.
-- Jangan keluarkan sebut harga ujian — nombor Refrens terpakai. Jangan edit kandungan invois di website — buka di Refrens. Cari klien dulu sebelum Add New Client.
+- Jangan keluarkan sebut harga ujian — nombor Refrens terpakai. Tersilap invois yang **belum dibayar** → **Betulkan invois** (§6.3a), bukan edit di Refrens; invois yang **sudah ada bayaran/e-Invois** → nota kredit di Refrens. Cari klien dulu sebelum Add New Client.
 
 ### 6.7 Harga & kos dari Sheet "GIFT BOX CUSTOM 2026"
 Sumber harga gift box ialah Google Sheet, tab **GIFT BOX CUSTOM 2026**. Website tak simpan harga sendiri; ia salin dari Sheet bila ditarik.

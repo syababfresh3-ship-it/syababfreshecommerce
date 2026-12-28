@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/supabase/require-admin'
 import { issueQuotation, logQuotationEvent, parseQuotationInput, rowToQuotation, syncCustomer, totalsFor } from '@/lib/quotation-server'
-import { DEFAULT_TERMS, DEFAULT_NOTE, isExpired, QUOTATION_STATUSES, type QuotationInvoiceRef } from '@/lib/quotation'
+import { DEFAULT_TERMS, DEFAULT_NOTE, INVOICE_REF_EVENT_TYPES, isExpired, QUOTATION_STATUSES, type QuotationInvoiceRef } from '@/lib/quotation'
 
 const STATUS_IDS = QUOTATION_STATUSES.map(s => s.id as string)
 
@@ -29,12 +29,12 @@ export async function GET(request: Request) {
   const { data, error } = await query
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   const base = (data ?? []).map(rowToQuotation)
-  // Rujukan invois Refrens (fasa 2) — event 'converted'/'invoice_synced' terbaharu per sebut harga.
+  // Rujukan invois Refrens (fasa 2) — event 'converted'/'invoice_synced'/'invoice_replaced' terbaharu per sebut harga.
   const convertedIds = base.filter(r => r.status === 'converted').map(r => r.id)
   const invoices = new Map<string, QuotationInvoiceRef>()
   if (convertedIds.length) {
     const { data: evs } = await supabase!.from('quotation_events').select('quotation_id, type, meta, created_at')
-      .in('quotation_id', convertedIds).in('type', ['converted', 'invoice_synced']).order('created_at', { ascending: false })
+      .in('quotation_id', convertedIds).in('type', [...INVOICE_REF_EVENT_TYPES]).order('created_at', { ascending: false })
     for (const ev of evs ?? []) {
       const inv = (ev.meta as { invoice?: QuotationInvoiceRef } | null)?.invoice
       if (inv && !invoices.has(ev.quotation_id)) invoices.set(ev.quotation_id, inv)
