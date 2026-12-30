@@ -10,7 +10,7 @@ import { RefrensError, buildInvoicePayload, createInvoiceSmart, ensureClient, is
 import { calcTotals, sanitizeCharges, sanitizeClient, sanitizeItems, sanitizeTerms } from '@/lib/quotation'
 
 export async function GET(request: Request) {
-  const { forbidden } = await requireAdmin()
+  const { supabase, forbidden } = await requireAdmin()
   if (forbidden) return forbidden
   if (!isRefrensConfigured()) return NextResponse.json({ error: 'Refrens belum dikonfigurasi di pelayan ini (REFRENS_* env)', configured: false }, { status: 503 })
   const sp = new URL(request.url).searchParams
@@ -20,7 +20,14 @@ export async function GET(request: Request) {
   const limit = Math.min(50, Math.max(5, Number(sp.get('limit')) || 25))
   try {
     const r = await searchDocuments({ billType: type === 'ALL' ? null : type, status: status === 'ALL' ? null : status, q: sp.get('q'), limit, skip: (page - 1) * limit })
-    return NextResponse.json({ total: r.total, page, limit, data: r.data.map(d => ({ ...d, url: refrensAppUrl(d) })) })
+    // Sebut harga Refrens yang dicerminkan dari website (nombor = quotations.quote_number) → butang Edit hala ke editor website
+    const qNums = r.data.filter(d => d.billType === 'QUOTATION' && d.number).map(d => d.number)
+    const qMap = new Map<string, string>()
+    if (qNums.length) {
+      const { data } = await supabase!.from('quotations').select('id, quote_number').in('quote_number', qNums)
+      for (const q of (data ?? []) as { id: string; quote_number: string | null }[]) if (q.quote_number) qMap.set(q.quote_number, q.id)
+    }
+    return NextResponse.json({ total: r.total, page, limit, data: r.data.map(d => ({ ...d, url: refrensAppUrl(d), quotation_id: qMap.get(d.number) ?? null })) })
   } catch (e) {
     if (e instanceof RefrensError) return NextResponse.json({ error: e.message }, { status: e.status >= 500 ? 502 : 400 })
     return NextResponse.json({ error: (e as Error).message }, { status: 500 })

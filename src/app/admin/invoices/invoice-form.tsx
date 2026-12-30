@@ -4,10 +4,13 @@
 // kalau cross 2 sistem"). Medan yang API Refrens tak terima (Billed By, bank, tandatangan/cop,
 // lampiran) dipaparkan baca sahaja: Refrens isi dari tetapan akaun. POST /api/admin/refrens/invoices
 // → invois SEBENAR (tiada sandbox) → pengesahan dua langkah. "Save & Create New" = cipta lalu kosongkan.
+// Mod EDIT (`editId`, 29 Dis 2026): pra-isi dari GET /api/admin/refrens/invoices/[id]; simpan → POST …/replace = API
+// Refrens tiada kemas kini, jadi dokumen lama dibatalkan & dicipta semula (nombor BAHARU — Refrens tolak nombor sama,
+// ujian 30 Dis; bayaran dipindahkan; subtajuk "Replaces <lama>"). Sebut harga cermin website dihalakan ke editor website.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { ChevronLeft, Loader2, Plus, Trash2, Search, ExternalLink, FileText, CheckCircle2, X } from 'lucide-react'
+import { ChevronLeft, Loader2, Plus, Trash2, Search, ExternalLink, FileText, CheckCircle2, X, Pencil, AlertTriangle } from 'lucide-react'
 import { DEFAULT_TERMS, UNITS, calcTotals, rm, type QuotationClient, type QuotationItem } from '@/lib/quotation'
 import { ringgitInWords } from '@/lib/number-words'
 import { SELLER, BANKS } from '@/lib/seller'
@@ -16,6 +19,8 @@ import { ItemNameInput } from '@/components/admin/item-name-input'
 interface FormItem { name: string; description: string; showDesc: boolean; qty: string; unit: string; rate: string }
 interface CustomerHit { source?: 'web' | 'refrens'; id: string | null; refrens_id?: string | null; name: string | null; phone_norm: string | null; email: string | null; address: string | null; company?: string | null; company_reg_no?: string | null; tin?: string | null; billing_address?: string | null }
 interface Created { number: string; status: string; total: number | null; pdf: string | null; link: string | null; id: string }
+interface EditDoc { id: string; bill_type: string; status: string; number: string; title: string; subtitle: string | null; invoice_date: string; due_date: string | null; client: QuotationClient; items: { name: string; description: string | null; qty: number; unit: string; rate: number }[]; discount: number; charges: { label: string; amount: number }[]; terms: string[]; notes: string | null; total: number | null; paid: number; payments: number }
+interface Replaced { invoice: Created; old: { id: string; number: string; status: string; bill_type: string }; old_cancelled: boolean; payments_moved: number; payments_total: number; warnings: string[]; steps: string[] }
 
 const inp = 'border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm bg-white w-full focus:outline-none focus:ring-2 focus:ring-gray-900 disabled:bg-gray-50 disabled:text-gray-500'
 const lbl = 'block text-xs font-semibold text-gray-600 mb-1'
@@ -30,7 +35,7 @@ const plusDays = (d: number) => { const x = new Date(); x.setDate(x.getDate() + 
 const emptyItem = (): FormItem => ({ name: '', description: '', showDesc: false, qty: '1', unit: 'pcs', rate: '0' })
 const bank = BANKS.publicbank
 
-export function InvoiceForm() {
+export function InvoiceForm({ editId }: { editId?: string } = {}) {
   const [title, setTitle] = useState('Invoice')
   const [subtitle, setSubtitle] = useState('')
   const [showSub, setShowSub] = useState(false)
@@ -57,10 +62,18 @@ export function InvoiceForm() {
   const [created, setCreated] = useState<Created | null>(null)
   const [createdUrl, setCreatedUrl] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Mod edit: dokumen asal dari Refrens + pilihan kekalkan nombor + hasil ganti
+  const [orig, setOrig] = useState<EditDoc | null>(null)
+  const [origUrl, setOrigUrl] = useState<string | null>(null)
+  const [quotationId, setQuotationId] = useState<string | null>(null)
+  const [linkedQuotation, setLinkedQuotation] = useState<{ id: string; quote_number: string | null } | null>(null)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
+  const [replaced, setReplaced] = useState<Replaced | null>(null)
 
   useEffect(() => {
+    if (editId) return
     fetch('/api/admin/refrens/invoices?type=INVOICE&limit=1').then(r => r.ok ? r.json() : null).then(j => { const d = j?.data?.[0]; if (d?.number) setLastNo(`${d.number}${d.date ? ` (${new Date(d.date).toLocaleDateString('en-MY', { day: '2-digit', month: 'short', year: 'numeric' })})` : ''}`) }).catch(() => {})
-  }, [])
+  }, [editId])
   useEffect(() => {
     if (timer.current) clearTimeout(timer.current)
     if (search.trim().length < 2) { setHits([]); return }
@@ -71,6 +84,28 @@ export function InvoiceForm() {
     }, 250)
     return () => { if (timer.current) clearTimeout(timer.current) }
   }, [search])
+  useEffect(() => {
+    if (!editId) return
+    let alive = true
+    ;(async () => {
+      const res = await fetch(`/api/admin/refrens/invoices/${editId}`)
+      const j = await res.json().catch(() => ({}))
+      if (!alive) return
+      if (!res.ok || !j.doc) { setLoadErr(j.error ?? 'Dokumen tidak dijumpai di Refrens'); return }
+      const d = j.doc as EditDoc
+      setOrig(d); setOrigUrl(j.url ?? null); setQuotationId(j.quotation_id ?? null); setLinkedQuotation(j.linked_quotation ?? null)
+      // Subtajuk: Refrens tidak pulangkan subtajuk asal melalui API → lalai "Ref: Quotation N · Replaces <lama>" (jejak pada PDF); admin boleh ubah/padam
+      const lq = j.linked_quotation as { quote_number: string | null } | null
+      setTitle(d.title); setSubtitle(d.subtitle ?? [lq?.quote_number ? `Ref: Quotation ${lq.quote_number}` : null, `Replaces ${d.number}`].filter(Boolean).join(' · ')); setShowSub(true); setInvoiceNo(d.number); setInvoiceDate(d.invoice_date)
+      setShowDue(!!d.due_date); if (d.due_date) setDueDate(d.due_date)
+      setClient(d.client ?? {}); setClientMode('new')
+      setItems(d.items.length ? d.items.map(i => ({ name: i.name, description: i.description ?? '', showDesc: !!i.description, qty: String(i.qty), unit: i.unit || 'pcs', rate: String(i.rate) })) : [emptyItem()])
+      setDiscount(d.discount > 0 ? String(d.discount) : ''); setShowDiscount(d.discount > 0)
+      setCharges(d.charges.map(c => ({ label: c.label, amount: String(c.amount) })))
+      setNotes(d.notes ?? ''); setShowNotes(!!d.notes); setTerms(d.terms.length ? d.terms : [...DEFAULT_TERMS])
+    })()
+    return () => { alive = false }
+  }, [editId])
 
   const totals = useMemo(() => calcTotals(
     items.map(i => ({ name: i.name, description: null, qty: n2(i.qty), unit: i.unit, rate: n2(i.rate) } as QuotationItem)),
@@ -79,6 +114,15 @@ export function InvoiceForm() {
   const updClient = (p: Partial<QuotationClient>) => setClient(c => ({ ...c, ...p }))
   const updItem = (i: number, p: Partial<FormItem>) => setItems(xs => xs.map((it, k) => k === i ? { ...it, ...p } : it))
   const valid = !!(client.company || client.name) && items.some(i => i.name.trim() && n2(i.qty) > 0) && !!invoiceDate
+  const docLabel = orig?.bill_type === 'QUOTATION' ? 'Quotation' : 'Invoice'
+  const origCancelled = !!orig && /^CANCEL/i.test(orig.status)
+  const canEdit = !!orig && !quotationId && !origCancelled
+  const formPayload = () => ({
+    title, subtitle, invoice_number: invoiceNo, invoice_date: invoiceDate, due_date: showDue ? dueDate : null,
+    client, customer_id: customerId,
+    items: items.map(i => ({ name: i.name, description: i.showDesc ? i.description || null : null, qty: n2(i.qty), unit: i.unit, rate: n2(i.rate) })),
+    discount: n2(discount), charges: charges.map(c => ({ label: c.label, amount: n2(c.amount) })), terms, notes, send_email: sendEmail,
+  })
 
   function pick(c: CustomerHit) {
     setClient({ company: c.company ?? null, name: c.name ?? null, phone: c.phone_norm ? `+${c.phone_norm}` : null, email: c.email ?? null, address: c.billing_address ?? c.address ?? null, reg_no: c.company_reg_no ?? null, tin: c.tin ?? null })
@@ -92,18 +136,54 @@ export function InvoiceForm() {
   async function create(mode: 'continue' | 'new') {
     setBusy(true)
     try {
-      const res = await fetch('/api/admin/refrens/invoices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        title, subtitle, invoice_number: invoiceNo, invoice_date: invoiceDate, due_date: showDue ? dueDate : null,
-        client, customer_id: customerId,
-        items: items.map(i => ({ name: i.name, description: i.showDesc ? i.description || null : null, qty: n2(i.qty), unit: i.unit, rate: n2(i.rate) })),
-        discount: n2(discount), charges: charges.map(c => ({ label: c.label, amount: n2(c.amount) })), terms, notes, send_email: sendEmail,
-      }) })
+      const res = await fetch('/api/admin/refrens/invoices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(formPayload()) })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) { toast.error(j.error ?? 'Gagal cipta invois'); return }
       toast.success(`Invois ${j.invoice?.number} dicipta di Refrens`)
       if (mode === 'new') { resetForm(); return }
       setCreated(j.invoice); setCreatedUrl(j.url ?? null)
     } finally { setBusy(false); setConfirm(null) }
+  }
+  // Edit = ganti di Refrens: cipta baharu (nombor sama jika dibenarkan) → pindah bayaran → batal lama
+  async function replace() {
+    if (!editId || !orig) return
+    setBusy(true)
+    try {
+      const res = await fetch(`/api/admin/refrens/invoices/${editId}/replace`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(formPayload()) })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) { toast.error(j.error ?? 'Gagal kemas kini di Refrens', { duration: 10000 }); return }
+      const r = j.result as Replaced
+      toast.success(`Dicipta semula sebagai ${r.invoice.number}; ${r.old.number} dibatalkan`)
+      setReplaced(r); setCreatedUrl(j.url ?? null)
+    } finally { setBusy(false); setConfirm(null) }
+  }
+
+  if (editId && !orig && !loadErr) {
+    return <div className="flex items-center gap-2 text-sm text-gray-500 py-10 justify-center"><Loader2 className="h-4 w-4 animate-spin" />Memuat dokumen dari Refrens…</div>
+  }
+  if (replaced) {
+    const warn = replaced.warnings.length > 0 || !replaced.old_cancelled
+    return (
+      <div className="max-w-xl space-y-4">
+        <Link href="/admin/invoices" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800"><ChevronLeft className="h-4 w-4" />Invois Refrens</Link>
+        <div className={`rounded-2xl border p-5 ${warn ? 'border-amber-200 bg-amber-50' : 'border-green-200 bg-green-50'}`}>
+          {warn ? <AlertTriangle className="h-6 w-6 text-amber-600" /> : <CheckCircle2 className="h-6 w-6 text-green-600" />}
+          <p className="font-bold text-gray-900 mt-2">{docLabel} {replaced.invoice.number} created in Refrens (replaces {replaced.old.number})</p>
+          <p className="text-sm text-gray-600 mt-1">
+            Status {replaced.invoice.status}{replaced.invoice.total !== null ? ` · ${rm(replaced.invoice.total)}` : ''}{replaced.payments_total ? ` · ${replaced.payments_moved}/${replaced.payments_total} bayaran dipindahkan` : ''}.{' '}
+            {replaced.old_cancelled ? `Dokumen lama ${replaced.old.number} dibatalkan (kekal dalam rekod sebagai CANCELED).` : `Dokumen lama ${replaced.old.number} BELUM dibatalkan — batalkan di Refrens.`}
+          </p>
+          {replaced.warnings.length > 0 && <ul className="mt-2 text-sm text-amber-800 list-disc pl-5 space-y-0.5">{replaced.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+          <ul className="mt-3 text-[11px] text-gray-500 space-y-0.5">{replaced.steps.map((st, i) => <li key={i}>· {st}</li>)}</ul>
+          <div className="flex flex-wrap gap-2 mt-4">
+            {replaced.invoice.pdf && <a href={replaced.invoice.pdf} target="_blank" rel="noreferrer" className={btnGhost}><FileText className="h-4 w-4" />PDF</a>}
+            {replaced.invoice.link && <a href={replaced.invoice.link} target="_blank" rel="noreferrer" className={btnGhost}><ExternalLink className="h-4 w-4" />Client link</a>}
+            {createdUrl && <a href={createdUrl} target="_blank" rel="noreferrer" className={btnGhost}><ExternalLink className="h-4 w-4" />Open in Refrens</a>}
+            <Link href="/admin/invoices" className={btnPrimary}>Invoice list</Link>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   if (created) {
@@ -126,7 +206,13 @@ export function InvoiceForm() {
     )
   }
 
-  const actions = (
+  const actions = editId ? (
+    <div className="flex flex-wrap items-center gap-2">
+      {confirm
+        ? <span className="inline-flex flex-wrap items-center gap-2 text-sm"><span className="text-gray-600">Cipta semula {docLabel.toLowerCase()} ini dengan nombor baharu ({rm(totals.total)}){orig?.payments ? `, pindahkan ${orig.payments} bayaran` : ''}, kemudian batalkan {orig?.number}?</span><button type="button" onClick={replace} disabled={busy} className="font-bold text-gray-900 inline-flex items-center gap-1">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Ya</button><button type="button" onClick={() => setConfirm(null)} disabled={busy} className="text-gray-500">Tidak</button></span>
+        : <button type="button" onClick={() => setConfirm('continue')} disabled={!valid || busy || !canEdit} className={btnPrimary}><Pencil className="h-4 w-4" />Save changes</button>}
+    </div>
+  ) : (
     <div className="flex flex-wrap items-center gap-2">
       {confirm
         ? <span className="inline-flex items-center gap-2 text-sm"><span className="text-gray-600">Create a real invoice for {rm(totals.total)} in Refrens?</span><button type="button" onClick={() => create(confirm)} disabled={busy} className="font-bold text-gray-900 inline-flex items-center gap-1">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Yes</button><button type="button" onClick={() => setConfirm(null)} className="text-gray-500">No</button></span>
@@ -142,11 +228,30 @@ export function InvoiceForm() {
       <Link href="/admin/invoices" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800"><ChevronLeft className="h-4 w-4" />Invois Refrens</Link>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-gray-900">Create New Invoice</h1>
-          <p className="text-sm text-gray-500">Disimpan terus ke akaun Refrens. Butiran syarikat, bank, cop dan logo diisi Refrens dari tetapan akaun.</p>
+          <h1 className="text-xl font-bold text-gray-900">{editId ? `Edit ${docLabel}${orig ? ` ${orig.number}` : ''}` : 'Create New Invoice'}</h1>
+          <p className="text-sm text-gray-500">{editId
+            ? 'Refrens tiada fungsi edit melalui API: simpanan akan cipta semula dokumen ini dengan nombor seterusnya (Refrens tak benarkan nombor diguna semula), pindahkan bayaran yang direkod, dan batalkan dokumen lama — ia kekal dalam rekod sebagai CANCELED.'
+            : 'Disimpan terus ke akaun Refrens. Butiran syarikat, bank, cop dan logo diisi Refrens dari tetapan akaun.'}</p>
         </div>
         {actions}
       </div>
+      {loadErr && <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm px-4 py-3" role="alert">{loadErr}</div>}
+      {quotationId && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-sm px-4 py-3 flex flex-wrap items-center gap-2" role="alert">
+          <AlertTriangle className="h-4 w-4 shrink-0" />Sebut harga ini dicipta dari website. Edit di editor sebut harga supaya salinan Refrens dikemas kini automatik.
+          <Link href={`/admin/quotations/${quotationId}`} className="font-bold underline">Buka editor sebut harga</Link>
+        </div>
+      )}
+      {origCancelled && <div className="rounded-xl border border-gray-200 bg-gray-50 text-gray-600 text-sm px-4 py-3" role="alert">{orig?.number} sudah dibatalkan di Refrens — tidak boleh diedit. Cipta dokumen baharu jika perlu.</div>}
+      {orig && !quotationId && !origCancelled && (
+        <div className="text-xs text-gray-500 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>Status Refrens: <span className="font-semibold text-gray-700">{orig.status}</span></span>
+          {orig.total !== null && <span>Jumlah asal {rm(orig.total)}</span>}
+          {orig.payments > 0 && <span>{orig.payments} bayaran ({rm(orig.paid)}) akan dipindahkan ke dokumen baharu</span>}
+          {linkedQuotation && <Link href={`/admin/quotations/${linkedQuotation.id}`} className="inline-flex items-center gap-1 hover:text-gray-900">Dari sebut harga {linkedQuotation.quote_number ?? ''} <ExternalLink className="h-3.5 w-3.5" /></Link>}
+          {origUrl && <a href={origUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-gray-900"><ExternalLink className="h-3.5 w-3.5" />Buka di Refrens</a>}
+        </div>
+      )}
 
       <div className={card}>
         {/* Tajuk + subtajuk */}
@@ -157,9 +262,9 @@ export function InvoiceForm() {
 
         {/* Nombor & tarikh */}
         <div className="grid sm:grid-cols-[auto_1fr] gap-x-4 gap-y-3 items-center max-w-xl">
-          <label className="text-sm font-semibold text-gray-700">Invoice No</label>
-          <div><input value={invoiceNo} onChange={e => setInvoiceNo(e.target.value)} placeholder="Auto (ikut siri Refrens)" className={`${inp} max-w-xs font-mono`} />{lastNo && <p className="text-[11px] text-gray-400 mt-1">Last No: {lastNo}</p>}</div>
-          <label className="text-sm font-semibold text-gray-700">Invoice Date*</label>
+          <label className="text-sm font-semibold text-gray-700">{docLabel} No</label>
+          <div><input value={invoiceNo} onChange={e => setInvoiceNo(e.target.value)} disabled={!!editId} placeholder="Auto (ikut siri Refrens)" className={`${inp} max-w-xs font-mono`} />{lastNo && <p className="text-[11px] text-gray-400 mt-1">Last No: {lastNo}</p>}{editId && <p className="text-[11px] text-gray-400 mt-1">Nombor lama. Dokumen baharu dapat nombor seterusnya dari siri Refrens.</p>}</div>
+          <label className="text-sm font-semibold text-gray-700">{docLabel} Date*</label>
           <input type="date" value={invoiceDate} onChange={e => setInvoiceDate(e.target.value)} className={`${inp} max-w-xs`} />
           <label className="text-sm font-semibold text-gray-700">Due date</label>
           <div className="flex items-center gap-2">{showDue ? <><input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} className={`${inp} max-w-xs`} /><button type="button" onClick={() => setShowDue(false)} className={btnSm} aria-label="Buang tarikh akhir"><X className="h-3.5 w-3.5" /></button></> : <button type="button" onClick={() => { setShowDue(true); setDueDate(plusDays(14)) }} className={linkBtn}><Plus className="h-3.5 w-3.5" />Add due date</button>}</div>
@@ -297,7 +402,7 @@ export function InvoiceForm() {
               {terms.length < 15 && <button type="button" onClick={() => setTerms(ts => [...ts, ''])} className={linkBtn}><Plus className="h-3.5 w-3.5" />Add New Term</button>}
             </div>
           </div>
-          <label className="inline-flex items-center gap-2 text-sm font-semibold text-gray-700"><input type="checkbox" checked={sendEmail} onChange={e => setSendEmail(e.target.checked)} disabled={!client.email} className="accent-gray-900" />Email invoice to client after creation{!client.email && <span className="text-xs font-normal text-gray-400">(isi email klien dulu)</span>}</label>
+          <label className="inline-flex items-center gap-2 text-sm font-semibold text-gray-700"><input type="checkbox" checked={sendEmail} onChange={e => setSendEmail(e.target.checked)} disabled={!client.email} className="accent-gray-900" />Email {docLabel.toLowerCase()} to client after {editId ? 'update' : 'creation'}{!client.email && <span className="text-xs font-normal text-gray-400">(isi email klien dulu)</span>}</label>
         </div>
       </div>
 

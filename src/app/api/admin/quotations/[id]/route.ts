@@ -2,11 +2,44 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 // Sebut harga: GET (+events), PATCH (edit — hanya draft/issued), DELETE (draf sahaja).
+// PATCH pada sebut harga yang DIKELUARKAN & ada salinan Refrens → salinan itu diganti automatik (API Refrens tiada
+// kemas kini: cipta semula dengan nombor sama, lama dibatalkan — lib/refrens replaceDocument). Gagal ganti ≠ gagal simpan:
+// balasan bawa `refrens_sync` untuk dipaparkan editor. Tiada perubahan kandungan (cap jari sama) → tidak diganti.
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/supabase/require-admin'
 import { loadEvents, loadQuotation, logQuotationEvent, parseQuotationInput, rowToQuotation, syncCustomer, totalsFor } from '@/lib/quotation-server'
 import { invoiceRefFromEvents, isEditable, isExpired, refrensQuotationRefFromEvents } from '@/lib/quotation'
-import { isRefrensConfigured } from '@/lib/refrens'
+import { RefrensError, documentFingerprint, isRefrensConfigured, quotationPartsFromQuotation, replaceDocument, toMytDay } from '@/lib/refrens'
+import type { Quotation } from '@/lib/quotation'
+
+type RefrensSync =
+  | { ok: true; replaced: false }
+  | { ok: true; replaced: true; number: string; old_number: string; warnings: string[] }
+  | { ok: false; error: string }
+async function syncRefrensQuotation(sb: NonNullable<Awaited<ReturnType<typeof requireAdmin>>['supabase']>, before: Quotation, after: Quotation, actor: string | null): Promise<RefrensSync | null> {
+  if (after.status !== 'issued' || !isRefrensConfigured()) return null
+  const ref = refrensQuotationRefFromEvents(await loadEvents(sb, after.id))
+  if (!ref || /^CANCEL/i.test(ref.status)) return null
+  const dated = (q: Quotation) => ({ ...quotationPartsFromQuotation(q), invoiceDate: toMytDay(q.issued_at) ?? undefined })
+  if (documentFingerprint(dated(before)) === documentFingerprint(dated(after))) return { ok: true, replaced: false }
+  try {
+    // Refrens tolak nombor sama → salinan baharu dapat nombor seterusnya; subtajuk "Replaces <lama>" untuk jejak pada PDF Refrens
+    const r = await replaceDocument(ref.id, { ...dated(after), subtitle: `Replaces ${ref.number}` })
+    await logQuotationEvent(sb, after.id, 'refrens_quotation', { quotation: r.invoice, replaced_from: { id: ref.id, number: ref.number }, warnings: r.warnings, steps: r.steps }, actor)
+    if (r.invoice.number && r.invoice.number !== after.quote_number) {
+      // Nombor website ikut siri Refrens (keputusan pemilik 24 Okt) — kekalkan selaras
+      await sb.from('quotations').update({ quote_number: r.invoice.number, updated_at: new Date().toISOString() }).eq('id', after.id)
+      await logQuotationEvent(sb, after.id, 'renumbered', { from: after.quote_number, to: r.invoice.number }, actor)
+      after.quote_number = r.invoice.number
+    }
+    return { ok: true, replaced: true, number: r.invoice.number, old_number: ref.number, warnings: r.warnings }
+  } catch (e) {
+    const msg = e instanceof RefrensError ? e.message : (e as Error).message
+    console.error('[refrens] ganti sebut harga gagal', { quotation: after.quote_number, msg })
+    await logQuotationEvent(sb, after.id, 'refrens_sync_failed', { error: msg, refrens_number: ref.number }, actor)
+    return { ok: false, error: msg }
+  }
+}
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -52,7 +85,9 @@ export async function PATCH(request: Request, { params }: Ctx) {
   const { data, error } = await supabase!.from('quotations').update(update).eq('id', id).select('*').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   await logQuotationEvent(supabase!, id, 'edited', { fields: Object.keys(d) }, user?.email ?? null)
-  return NextResponse.json(rowToQuotation(data))
+  const updated = rowToQuotation(data)
+  const refrens_sync = await syncRefrensQuotation(supabase!, cur, updated, user?.email ?? null)
+  return NextResponse.json({ ...updated, refrens_sync })
 }
 
 export async function DELETE(_req: Request, { params }: Ctx) {

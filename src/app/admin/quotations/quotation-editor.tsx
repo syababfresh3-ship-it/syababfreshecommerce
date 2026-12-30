@@ -46,7 +46,8 @@ const EVENT_LABEL: Record<string, string> = {
   created: 'Dicipta', issued: 'Dikeluarkan', edited: 'Diedit', emailed: 'Diemail', viewed: 'Dilihat klien', accepted: 'Diterima klien',
   whatsapped: 'Dihantar WhatsApp', invoice_whatsapped: 'Invois dihantar WhatsApp', invoice_emailed: 'Invois diemail',
   rejected: 'Ditolak', cancelled: 'Dibatalkan', applied_gift_order: 'Dipakai ke gift order', duplicated: 'Diduplikat',
-  converted: 'Jadi invois (Refrens)', invoice_synced: 'Status invois disegarkan', refrens_quotation: 'Sebut harga dicipta di Refrens', refrens_quotation_cancelled: 'Sebut harga Refrens dibatalkan',
+  converted: 'Jadi invois (Refrens)', invoice_synced: 'Status invois disegarkan', refrens_quotation: 'Salinan Refrens dicipta / dikemas kini', refrens_quotation_cancelled: 'Sebut harga Refrens dibatalkan',
+  renumbered: 'Nombor ditukar ikut Refrens', refrens_sync_failed: 'Salinan Refrens GAGAL dikemas kini',
 }
 const n2 = (v: string) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const fmtDT = (v: string | null) => v ? new Date(v).toLocaleString('en-MY', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
@@ -187,9 +188,16 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
         router.push(`/admin/quotations/${j.id}`)
         return
       }
-      await api(`/api/admin/quotations/${id}`, { method: 'PATCH', body: JSON.stringify(toPayload(form)) })
+      const saved = await api(`/api/admin/quotations/${id}`, { method: 'PATCH', body: JSON.stringify(toPayload(form)) })
       if (issue) { const j = await api(`/api/admin/quotations/${id}/issue`, { method: 'POST' }); toast.success(`Dikeluarkan: ${j.quote_number}`) }
-      else toast.success('Disimpan')
+      else {
+        // Sebut harga dikeluarkan + salinan Refrens → PATCH ganti salinan itu (API Refrens tiada edit); laporkan hasil
+        const s = saved?.refrens_sync as null | { ok: true; replaced: boolean; number?: string; old_number?: string; warnings?: string[] } | { ok: false; error: string }
+        if (s && !s.ok) toast.warning(`Disimpan di website, tetapi salinan Refrens gagal dikemas kini: ${s.error}`, { duration: 8000 })
+        else if (s?.ok && s.replaced) toast.success(`Disimpan · Refrens cipta semula sebagai ${s.number} (${s.old_number} dibatalkan) — nombor sebut harga dikemas kini`, { duration: 8000 })
+        else toast.success('Disimpan')
+        if (s?.ok && s.replaced) for (const w of s.warnings ?? []) toast.warning(w, { duration: 8000 })
+      }
       await load()
     } catch (e) { toast.error((e as Error).message) } finally { setBusy(null); setConfirmIssue(false) }
   }
@@ -314,7 +322,7 @@ export function QuotationEditor({ id = null, giftOrderId = null }: { id?: string
           <span className="font-mono text-gray-900">{loaded.refrens_quotation.number}</span>
           {loaded.refrens_quotation.pdf && <a href={loaded.refrens_quotation.pdf} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-gray-900"><FileText className="h-3.5 w-3.5" />PDF Refrens</a>}
           {loaded.refrens_quotation.link && <a href={loaded.refrens_quotation.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-gray-900"><ExternalLink className="h-3.5 w-3.5" />Pautan Refrens</a>}
-          <span className="text-gray-400">Terima/tolak direkod di website; Refrens tak dikemas kini automatik.</span>
+          <span className="text-gray-400">Edit di sini dikemas kini ke Refrens: salinan lama dibatalkan, salinan baharu dapat nombor seterusnya (Refrens tak benarkan nombor diguna semula) dan nombor sebut harga ikut. Terima/tolak direkod di website sahaja.</span>
         </div>
       )}
       {loaded?.invoice && (

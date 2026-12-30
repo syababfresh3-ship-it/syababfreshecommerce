@@ -2,14 +2,15 @@
 
 // Senarai dokumen Refrens (invois, sebut harga lama, nota kredit…) ditarik langsung dari API
 // Refrens (baca sahaja): penapis jenis/status, carian nombor atau nama klien, muka surat,
-// pautan buka di Refrens. Cipta/edit dibuat di Refrens atau dari sebut harga website.
+// pautan buka di Refrens. Cipta di /admin/invoices/new; Edit = /admin/invoices/[id]/edit (API Refrens tiada
+// kemas kini → batal & cipta semula, nombor dikekalkan); sebut harga yang dicerminkan dari website → editor website.
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { Loader2, Search, ExternalLink, ChevronLeft, ChevronRight, RefreshCw, Plus, Banknote, Ban } from 'lucide-react'
+import { Loader2, Search, ExternalLink, ChevronLeft, ChevronRight, RefreshCw, Plus, Banknote, Ban, Pencil } from 'lucide-react'
 import { rm } from '@/lib/quotation'
 
-interface Row { id: string; billType: string; number: string; status: string; date: string | null; dueDate: string | null; currency: string; total: number | null; paid: number; clientName: string | null; clientEmail: string | null; url: string }
+interface Row { id: string; billType: string; number: string; status: string; date: string | null; dueDate: string | null; currency: string; total: number | null; paid: number; clientName: string | null; clientEmail: string | null; url: string; quotation_id?: string | null }
 
 const TYPES: [string, string][] = [['INVOICE', 'Invois'], ['QUOTATION', 'Sebut harga (Refrens)'], ['PROFORMA', 'Proforma'], ['CREDITNOTE', 'Nota kredit'], ['ALL', 'Semua dokumen']]
 const STATUSES: [string, string][] = [['ALL', 'Semua status'], ['UNPAID', 'Belum bayar'], ['PARTIAL', 'Separa bayar'], ['PAID', 'Dibayar'], ['CANCELED', 'Dibatalkan']]
@@ -81,7 +82,7 @@ export function InvoicesClient() {
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h1 className="text-xl font-bold text-gray-900">Invois Refrens</h1>
-          <p className="text-sm text-gray-500">Ditarik terus dari akaun Refrens, baca sahaja. Cipta invois dari sebut harga website atau di Refrens.</p>
+          <p className="text-sm text-gray-500">Ditarik terus dari akaun Refrens. Cipta, edit, rekod bayaran dan batal boleh dibuat dari sini tanpa buka Refrens.</p>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => { toast.message('Memuat semula dari Refrens'); load() }} className="inline-flex items-center gap-1.5 px-3 py-2 border border-gray-200 text-gray-700 text-sm font-semibold rounded-xl hover:bg-gray-50"><RefreshCw className="h-4 w-4" />Muat semula</button>
@@ -163,6 +164,9 @@ export function InvoicesClient() {
                 <td className="px-3 py-2.5"><span className={`inline-block text-[11px] font-bold px-2 py-0.5 rounded-full border ${STATUS_CLS[r.status] ?? 'bg-gray-50 text-gray-600 border-gray-200'}`}>{r.status || '—'}</span></td>
                 <td className="px-3 py-2.5">
                   <div className="flex items-center justify-end gap-1">
+                    {['INVOICE', 'QUOTATION'].includes(r.billType) && !['CANCELED', 'CANCELLED'].includes(r.status) && (
+                      <Link href={r.quotation_id ? `/admin/quotations/${r.quotation_id}` : `/admin/invoices/${r.id}/edit`} title={r.quotation_id ? 'Edit di editor sebut harga website (salinan Refrens dikemas kini automatik)' : 'Edit — Refrens: batal & cipta semula dengan nombor sama'} className="inline-grid h-8 w-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:border-gray-400"><Pencil className="h-3.5 w-3.5" /></Link>
+                    )}
                     {r.billType === 'INVOICE' && !['PAID', 'CANCELED', 'CANCELLED'].includes(r.status) && <button type="button" onClick={() => openPay(r)} title="Rekod bayaran" className="inline-grid h-8 w-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:border-gray-400"><Banknote className="h-3.5 w-3.5" /></button>}
                     {r.billType === 'INVOICE' && !['CANCELED', 'CANCELLED'].includes(r.status) && <button type="button" onClick={() => { setPayFor(null); setCancelPayments(false); setCancelFor(r) }} title="Batalkan invois" className="inline-grid h-8 w-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:border-gray-400"><Ban className="h-3.5 w-3.5" /></button>}
                     <a href={r.url} target="_blank" rel="noreferrer" title="Buka di Refrens" className="inline-grid h-8 w-8 place-items-center rounded-lg border border-gray-200 text-gray-600 hover:border-gray-400"><ExternalLink className="h-3.5 w-3.5" /></a>

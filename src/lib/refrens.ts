@@ -146,6 +146,7 @@ export interface InvoiceParts {
   // Medan borang gaya Refrens (pilihan): nombor sendiri (kosong = auto), tarikh, tarikh akhir, subtajuk, nota.
   invoiceNumber?: string | null; invoiceDate?: string | null; dueDate?: string | null; subtitle?: string | null; notes?: string | null
   billType?: 'INVOICE' | 'QUOTATION'   // QUOTATION = sebut harga di Refrens (sokongan Refrens 24 Okt: endpoint sama, billType)
+  tags?: string[]                      // tag Refrens (jejak dalaman, cth replaces-<nombor lama>)
 }
 const toIso = (d: string | null | undefined, fallback: Date) => d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d + 'T12:00:00Z').toISOString() : fallback.toISOString()
 /** Payload POST /invoices Refrens dari bahagian umum (sebut harga website ATAU borang invois terus).
@@ -183,6 +184,7 @@ export function buildInvoicePayload(p: InvoiceParts, rich = false) {
     items,
     ...(additionalCharges.length ? { additionalCharges } : {}),
     ...(p.terms.length ? { terms: [{ label: 'Terms and Conditions', terms: p.terms }] } : {}),
+    ...(p.tags?.length ? { tags: p.tags.map(t => t.slice(0, 60)) } : {}),
     ...(rich && p.notes?.trim() ? { notes: p.notes.trim().slice(0, 2000) } : {}),
     ...(p.sendEmail && c.email ? { email: { to: { name: c.attn || c.name || name, email: c.email } } } : {}),
   }
@@ -292,4 +294,121 @@ export function refrensAppUrl(doc: { id: string; billType: string }): string {
   const urlKey = process.env.REFRENS_URL_KEY?.trim() ?? ''
   const seg = doc.billType === 'QUOTATION' ? 'quotations' : doc.billType === 'PROFORMA' ? 'proformas' : doc.billType === 'CREDITNOTE' ? 'credit-notes' : 'invoices'
   return `https://www.refrens.com/app/${urlKey}/${seg}/${doc.id}`
+}
+
+// ── Edit = GANTI (29 Dis 2026) ───────────────────────────────────────────────
+// API Refrens tiada endpoint kemas kini dokumen (hanya cipta / baca / batal / bayaran — disahkan dari
+// dokumentasi dan sokongan). Maka "edit" = cipta dokumen baharu dengan kandungan dibetulkan (cuba nombor
+// yang SAMA dahulu), pindahkan bayaran yang direkod, kemudian batalkan dokumen lama. Dokumen lama kekal
+// dalam rekod Refrens sebagai CANCELED. Urutan: cipta dulu, batal kemudian — supaya kegagalan tidak
+// menghilangkan dokumen; dokumen lama dibatalkan lebih awal HANYA jika Refrens menolak nombor yang sama.
+export interface RefrensDocFull extends RefrensInvoice {
+  billType?: string; invoiceTitle?: string; invoiceSubTitle?: string; notes?: string
+  billedTo?: { name?: string; street?: string; phone?: string; email?: string; pincode?: string; country?: string; clientId?: string }
+  items?: { _id?: string; name?: string; description?: string; unit?: string | { name?: string } | null; rate?: number; quantity?: number }[]
+  additionalCharges?: { label?: string; amount?: number; type?: string; multiplier?: number }[]
+  terms?: { label?: string; terms?: string[] }[]
+  payments?: RefrensPaymentFull[]
+}
+/** Bayaran seperti dipulangkan bersama dokumen (lebih kaya dari RefrensPayment asas). */
+export type RefrensPaymentFull = RefrensPayment & { isRefund?: boolean; linkedPaymentRecord?: { settledInvoices?: { invoice?: { _id?: string; invoiceSubTitle?: string } }[] } }
+export async function getDocument(id: string): Promise<RefrensDocFull> {
+  const { urlKey } = refrensConfig()!
+  return call<RefrensDocFull>(`${paths.invoices(urlKey)}/${encodeURIComponent(id)}`)
+}
+/** Tarikh (YYYY-MM-DD) ikut waktu Malaysia — Refrens simpan ISO; slice(0,10) tersasar sehari untuk cap masa malam. */
+export const toMytDay = (iso: string | null | undefined): string | null => {
+  if (!iso) return null
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' })
+}
+/** Dokumen Refrens → medan borang (pra-isi page Edit). Bentuk sama dengan payload borang invois admin. */
+export interface RefrensDocForm {
+  id: string; bill_type: string; status: string; number: string; currency: string
+  title: string; subtitle: string | null; invoice_date: string; due_date: string | null
+  client: QuotationClient; items: QuotationItem[]; discount: number; charges: QuotationCharge[]; terms: string[]; notes: string | null
+  total: number | null; paid: number; payments: number; pdf: string | null; link: string | null
+}
+export function docToForm(d: RefrensDocFull, payments: RefrensPaymentFull[] = d.payments ?? []): RefrensDocForm {
+  const items: QuotationItem[] = (d.items ?? []).map(it => {
+    let name = (it.name ?? '').trim(), description = (it.description ?? '').trim() || null
+    // Payload selamat kita gabung "nama — huraian" dalam satu medan (bila Refrens tolak description) → pisahkan semula pada ' — ' pertama
+    if (!description && name.includes(' — ')) { const i = name.indexOf(' — '); description = name.slice(i + 3).trim() || null; name = name.slice(0, i).trim() }
+    const unit = typeof it.unit === 'string' ? it.unit : (it.unit && typeof it.unit === 'object' ? (it.unit.name ?? '') : '')
+    return { name, description, qty: Number(it.quantity) || 0, unit: (unit || 'pcs').trim(), rate: Number(it.rate) || 0 }
+  })
+  const subtotal = items.reduce((s, i) => s + i.qty * i.rate, 0)
+  let discount = 0; const charges: QuotationCharge[] = []
+  for (const ch of d.additionalCharges ?? []) {
+    const raw = Number(ch.amount) || 0
+    const amt = ch.type === 'PERCENTAGE' ? r2(subtotal * Math.abs(raw) / 100) : Math.abs(raw)
+    if (!amt) continue
+    if ((ch.multiplier ?? 1) < 0 || raw < 0) discount += amt
+    else charges.push({ label: (ch.label ?? 'Charge').trim(), amount: amt })
+  }
+  if (!discount && (d.finalTotal?.discount ?? 0) > 0) discount = d.finalTotal!.discount!
+  const live = payments.filter(p => !p.isRemoved && !p.isRefund && (Number(p.amount) || 0) > 0)
+  const b = d.billedTo ?? {}
+  const isQuote = d.billType === 'QUOTATION'
+  // GET Refrens TIDAK pulangkan invoiceSubTitle di aras atas (ujian 30 Dis 2026) walaupun ia dicetak pada PDF;
+  // satu-satunya salinan ialah snapshot invois dalam rekod bayaran (jika ada bayaran). Selebihnya borang isi lalai sendiri.
+  const snapSub = payments.flatMap(p => p.linkedPaymentRecord?.settledInvoices ?? []).map(s => s.invoice).find(i => i && (!i._id || i._id === d._id) && i.invoiceSubTitle)?.invoiceSubTitle
+  return {
+    id: d._id, bill_type: d.billType ?? 'INVOICE', status: d.status ?? '', number: d.invoiceNumber ?? '', currency: d.currency ?? 'MYR',
+    title: (d.invoiceTitle ?? '').trim() || (isQuote ? 'Quotation' : 'Invoice'), subtitle: (d.invoiceSubTitle ?? snapSub ?? '').trim() || null,
+    invoice_date: toMytDay(d.invoiceDate) ?? toMytDay(d.createdAt) ?? toMytDay(new Date().toISOString())!, due_date: toMytDay(d.dueDate),
+    client: { company: (b.name ?? '').trim() || null, name: null, email: b.email ?? null, phone: b.phone ?? null, address: [b.street, b.pincode].filter(Boolean).join(' ').trim() || null },
+    items, discount: r2(discount), charges, terms: (d.terms ?? []).flatMap(t => t.terms ?? []).map(s => String(s).trim()).filter(Boolean), notes: (d.notes ?? '').trim() || null,
+    total: d.finalTotal?.total ?? null, paid: r2(live.reduce((s, p) => s + (Number(p.amount) || 0), 0)), payments: live.length, pdf: d.share?.pdf ?? null, link: d.share?.link ?? null,
+  }
+}
+/** Cap jari kandungan dokumen (tanpa tarikh cipta/e-mel) — untuk elak ganti di Refrens bila simpanan tidak mengubah apa-apa. */
+export function documentFingerprint(parts: InvoiceParts): string {
+  const p = buildInvoicePayload(parts, true)
+  delete p.invoiceDate; delete p.email
+  return JSON.stringify(p)
+}
+export interface ReplaceResult {
+  invoice: QuotationInvoiceRef; rich: boolean
+  old: { id: string; number: string; status: string; bill_type: 'INVOICE' | 'QUOTATION' }
+  old_cancelled: boolean; payments_moved: number; payments_total: number
+  warnings: string[]; steps: string[]
+}
+/** Ganti dokumen Refrens `oldId` dengan kandungan `parts`. Tulis ke akaun SEBENAR.
+ *  Ujian sebenar 30 Dis 2026: Refrens MENOLAK nombor yang sama ("invoice number already exists") walaupun dokumen
+ *  lama sudah dibatalkan → dokumen baharu sentiasa dapat nombor automatik seterusnya; `parts.invoiceNumber` diabaikan.
+ *  Urutan: cipta baharu → pindah bayaran → batalkan lama. Tag `replaces-<nombor lama>` dilekatkan untuk jejak di Refrens. */
+export async function replaceDocument(oldId: string, parts: InvoiceParts): Promise<ReplaceResult> {
+  const old = await getDocument(oldId)
+  const billType = old.billType === 'QUOTATION' ? 'QUOTATION' : (!old.billType || old.billType === 'INVOICE') ? 'INVOICE' : null
+  if (!billType) throw new RefrensError(`Jenis dokumen ${old.billType} belum disokong untuk edit`, 400)
+  if (/^CANCEL/i.test(old.status ?? '')) throw new RefrensError(`${old.invoiceNumber} sudah dibatalkan di Refrens — tiada apa untuk diedit`, 409)
+  const steps: string[] = [], warnings: string[] = []
+  const allPays: RefrensPaymentFull[] = billType === 'INVOICE' ? (old.payments ?? await listPayments(oldId)) : []
+  const payments = allPays.filter(p => !p.isRemoved && !p.isRefund && (Number(p.amount) || 0) > 0)
+  if (allPays.some(p => !p.isRemoved && p.isRefund)) warnings.push('Dokumen lama ada rekod refund — tidak dipindahkan, semak di Refrens.')
+  const oldNo = old.invoiceNumber?.trim() || ''
+  const tags = Array.from(new Set([...(parts.tags ?? []), ...(oldNo ? [`replaces-${oldNo}`] : [])]))
+
+  const created = await createDocumentSmart({ ...parts, billType, invoiceNumber: null, sendEmail: parts.sendEmail ?? false, tags })
+  const ref = toInvoiceRef(created.invoice)
+  steps.push(`${ref.number} dicipta (nombor automatik Refrens)`)
+
+  let moved = 0
+  for (const p of payments) {
+    try {
+      await recordPayment(ref.id, { amount: r2(Number(p.amount) || 0), paymentDate: p.paymentDate ?? new Date().toISOString(), paymentMethod: (p.paymentMethod ?? 'ACCOUNT_TRANSFER') as PaymentMethod, refId: p.refId ?? null, notes: p.notes ?? null }, p._id ? `replace-${oldId}-${p._id}` : undefined)
+      moved++
+    } catch (e) { warnings.push(`Bayaran RM${(Number(p.amount) || 0).toFixed(2)} (${toMytDay(p.paymentDate) ?? '?'}) gagal dipindahkan: ${(e as Error).message}`) }
+  }
+  if (payments.length) steps.push(`${moved}/${payments.length} bayaran dipindahkan ke ${ref.number}`)
+
+  let oldCancelled = false
+  try { await cancelInvoice(oldId, payments.length > 0 && moved === payments.length); oldCancelled = true; steps.push(`${oldNo} dibatalkan`) }
+  catch (e) { warnings.push(`${ref.number} dicipta tetapi ${oldNo} gagal dibatalkan (${(e as Error).message}) — batalkan di Refrens.`) }
+  return {
+    invoice: ref, rich: created.rich,
+    old: { id: oldId, number: oldNo, status: old.status ?? '', bill_type: billType },
+    old_cancelled: oldCancelled, payments_moved: moved, payments_total: payments.length, warnings, steps,
+  }
 }
