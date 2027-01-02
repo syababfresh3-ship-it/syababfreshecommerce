@@ -91,6 +91,7 @@ export function SfShell({ children }: { children: React.ReactNode }) {
                 {/* Pautan dalaman ke kedai kurma & gift box (subdomain kurma bila aktif) — elak /kurma/shop & /kurma yatim */}
                 <li><Link href={kurmaPath("/shop")} className="hover:text-gray-900">Kedai Kurma</Link></li>
                 <li><Link href={kurmaPath("/")} className="hover:text-gray-900">Gift Box Kurma</Link></li>
+                <li><Link href={kurmaPath("/ready-made")} className="hover:text-gray-900">Gift Box Kurma Ready Made</Link></li>
                 <li><Link href="/panduan" className="hover:text-gray-900">Panduan</Link></li>
                 <li><Link href="/affiliate/join" className="hover:text-gray-900">Affiliate Program</Link></li>
               </ul>

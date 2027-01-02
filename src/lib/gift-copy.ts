@@ -82,7 +82,8 @@ export const GIFT_CLIENTS = ['Petronas', 'FGV', 'Aexis', 'Hertz', 'GAINS Educati
 // `link` pilihan — UI sahaja (corak sama ShopFaq di lib/kurma-shop); faqPageSchema kekal baca q/a.
 export interface GiftFaq { q: string; a: string; link?: { host: 'kurma' | 'shop'; path: string; label: string } }
 export const GIFT_FAQ: GiftFaq[] = [
-  { q: 'Berapa kuantiti minimum untuk tempah?', a: 'Serendah 50 kotak. Lagi banyak kuantiti, lagi murah harga seunit — boleh tempah sehingga 2,000+ kotak.' },
+  { q: 'Berapa kuantiti minimum untuk tempah?', a: 'Serendah 50 kotak. Lagi banyak kuantiti, lagi murah harga seunit — boleh tempah sehingga 2,000+ kotak.',
+    link: { host: 'kurma', path: '/ready-made', label: 'Kurang 50 kotak? Gift box kurma ready made, dari 1 kotak' } },
   { q: 'Harga sudah termasuk kurma?', a: 'Ya. Harga yang dipaparkan sudah termasuk kurma (Ajwa, Mariami atau Safawi) + kotak custom berjenama anda. Penghantaran dikira berasingan.',
     link: { host: 'shop', path: '/panduan/panduan-gift-kurma-hamper-korporat', label: 'Panduan gift kurma & hamper kurma korporat' } },
   { q: 'Boleh letak logo & design syarikat saya?', a: 'Boleh. Kami reka design ikut jenama anda (logo, warna, mesej) dan anda sahkan dulu sebelum cetak. Khidmat reka bentuk percuma.' },

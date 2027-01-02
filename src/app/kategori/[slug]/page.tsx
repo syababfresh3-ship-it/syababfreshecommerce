@@ -175,7 +175,17 @@ export default async function KategoriPage({
             )}
             Mahu pilihan lebih luas?{' '}
             <Link href={kurmaPath('/shop')} className={KURMA_LINK_CLASS}>Beli kurma online di kedai kurma kami</Link>, atau tempah{' '}
-            <Link href={kurmaPath('/')} className={KURMA_LINK_CLASS}>gift box kurma custom</Link> untuk hadiah dan korporat.
+            <Link href={kurmaPath('/')} className={KURMA_LINK_CLASS}>gift box kurma custom</Link> untuk hadiah dan korporat. Perlu beberapa kotak sahaja?{' '}
+            <Link href={kurmaPath('/ready-made')} className={KURMA_LINK_CLASS}>Gift box kurma ready made</Link> boleh dibeli dari 1 kotak.
+          </p>
+        )}
+
+        {/* Kategori gift-box = produk yang sama seperti /ready-made → paut ke page funnel (dikumpul ikut saiz kotak) */}
+        {category.slug === 'gift-box' && (
+          <p className="text-[12px] text-gray-500 leading-relaxed mt-3 max-w-2xl">
+            Banding ikut saiz kotak di{' '}
+            <Link href={kurmaPath('/ready-made')} className={KURMA_LINK_CLASS}>page gift box kurma ready made</Link>, atau tempah{' '}
+            <Link href={kurmaPath('/')} className={KURMA_LINK_CLASS}>gift box kurma custom dengan logo anda</Link> (minimum 50 kotak).
           </p>
         )}
 

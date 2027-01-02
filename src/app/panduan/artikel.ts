@@ -314,7 +314,7 @@ export const ARTIKEL: Artikel[] = [
         body: [
           'Untuk makan setiap hari tanpa rasa memberat — Ajwa atau Mariami.',
           'Untuk hidangan tetamu yang nampak menarik di dulang — Safawi Jumbo atau Medjoul.',
-          'Untuk hadiah dan bingkisan — Medjoul Super Jumbo, Ajwa gred besar, atau mana-mana pilihan kotak siap bungkus. Kalau hadiah itu untuk staff, klien atau majlis dalam kuantiti besar, baca [panduan gift kurma & hamper korporat](/panduan/panduan-gift-kurma-hamper-korporat) untuk harga kotak custom dan timeline tempahan Ramadan.',
+          'Untuk hadiah dan bingkisan — Medjoul Super Jumbo, Ajwa gred besar, atau [gift box kurma siap bungkus](/kurma/ready-made) yang boleh dibeli dari 1 kotak. Kalau hadiah itu untuk staff, klien atau majlis dalam kuantiti besar, baca [panduan gift kurma & hamper korporat](/panduan/panduan-gift-kurma-hamper-korporat) untuk harga kotak custom dan timeline tempahan Ramadan.',
           'Untuk yang memang suka manis — Sukkari.',
           'Untuk yang tak suka kurma lembik — Deglet Noor Tunisia atau Mabroom.',
           'Kalau anda betul-betul tidak pasti, mula dengan pek 100g beberapa jenis berbeza. Lebih murah daripada membeli sekilo kurma yang akhirnya tidak menepati selera anda. [Lihat semua kurma](/kategori/kurma). Mahu cepat? [Beli kurma online](/kurma/shop) terus di kedai kurma kami, atau tempah [hamper dan gift kurma](/kurma) untuk hadiah.',
@@ -390,7 +390,7 @@ export const ARTIKEL: Artikel[] = [
           'Untuk makan harian dan bekalan berterusan — Medium. Ia memberi rasa Ajwa yang sama pada harga paling rendah, jadi anda boleh simpan stok tanpa fikir panjang.',
           'Untuk hidangan tetamu yang singgah — Large. Saiznya sudah cukup cantik untuk dihidang, tetapi masih berpatutan untuk dibeli kerap.',
           'Untuk majlis, jamuan dan dulang buka puasa — Jumbo. Saiz besar menyerlah bila disusun dalam bekas kaca atau dulang.',
-          'Untuk hadiah dan bingkisan — gred VIP atau pilihan kotak siap bungkus. Kalau anda mahu sesuatu yang nampak berkelas tanpa perlu bungkusan tambahan, di sinilah tempatnya. Untuk hadiah syarikat atau agensi dalam kuantiti besar, Ajwa dalam kotak berjenama biasanya lebih praktikal — lihat panduan [hamper kurma korporat](/panduan/panduan-gift-kurma-hamper-korporat).',
+          'Untuk hadiah dan bingkisan — gred VIP atau [gift box Ajwa siap bungkus](/kurma/ready-made). Kalau anda mahu sesuatu yang nampak berkelas tanpa perlu bungkusan tambahan, di sinilah tempatnya. Untuk hadiah syarikat atau agensi dalam kuantiti besar, Ajwa dalam kotak berjenama biasanya lebih praktikal — lihat panduan [hamper kurma korporat](/panduan/panduan-gift-kurma-hamper-korporat).',
           'Ada juga pilihan Aliyah Mix — saiz bercampur dalam satu pek. Kerana tidak disaring ketat pada satu saiz, harganya lebih berpatutan. Sesuai bila anda mementingkan rasa dan kuantiti berbanding keseragaman rupa, seperti untuk agihan atau bekalan surau.',
         ],
       },
@@ -647,7 +647,7 @@ export const ARTIKEL: Artikel[] = [
     title: 'Panduan Gift Kurma & Hamper Kurma Korporat: Bila Sesuai, Jenis & Harga',
     description:
       'Bila sesuai beri gift kurma Raya, gift Ramadan atau hamper kurma korporat (staff, klien, majlis), jenis kurma yang sesuai untuk hadiah, harga sebenar gift box kurma custom dari RM4.90/kotak (min 50 kotak, ~2 minggu siap) dan timeline tempah untuk Ramadan & Raya 2027.',
-    updated: '2026-11',
+    updated: '2027-01',
     sections: [
       {
         heading: 'Kenapa gift kurma jadi hadiah paling "selamat" di Malaysia',
@@ -671,6 +671,7 @@ export const ARTIKEL: Artikel[] = [
           'Dua istilah ini sering bercampur, tetapi ia dua produk yang berbeza. Hamper kurma ialah bakul atau kotak besar berisi campuran — beberapa jenis kurma, kacang, buah kering, kadang-kadang madu atau air zamzam — dengan nilai seunit yang lebih tinggi dan kuantiti yang lebih kecil. Sesuai untuk beberapa penerima penting: bos, rakan kongsi, VIP.',
           'Gift box kurma custom pula ialah kotak berjenama anda (logo, warna, mesej) berisi satu jenis kurma dalam berat tetap 100g, 200g atau 500g, dibuat dalam kuantiti besar dari 50 hingga 2,000+ kotak. Kos seunit jauh lebih rendah, semua penerima dapat kotak yang sama kemas, dan ia mudah diagih. Inilah yang kami buat di [Custom Gift Box Kurma](/kurma): design percuma, kurma sudah termasuk, siap dicetak dan dihantar.',
           'Mahu hamper campuran yang lebih besar untuk beberapa penerima sahaja? Anda boleh gabungkan sendiri: [beli kurma online](/kurma/shop) mengikut jenis dan berat di kedai kurma kami, tambah kacang dan buah kering dari page yang sama, dan bungkus mengikut citarasa. Untuk 50 kotak ke atas, gift box custom hampir selalu lebih murah seunit dan lebih kemas.',
+          'Perlu kurang daripada 50 kotak, atau tak perlukan logo? Ada pilihan ketiga: [gift box kurma ready made](/kurma/ready-made). Design kotaknya sudah sedia, boleh dibeli dari 1 kotak dalam saiz 100g hingga 1kg, bayar online dan dihantar seperti pesanan biasa tanpa menunggu proses design dan cetak.',
         ],
       },
       {
@@ -795,7 +796,7 @@ export const ARTIKEL: Artikel[] = [
         heading: 'Untuk tetamu dan hadiah: Medjool nampak mewah, Ajwa bermakna',
         body: [
           'Bila kurma itu untuk orang lain, pertimbangannya bertukar. Di atas dulang hidangan, Medjool Jumbo atau Super Jumbo adalah kurma yang paling cepat menarik perhatian — besar, berkilat, dan terasa mewah walaupun tanpa hiasan. Kalau anda hidang kurma kepada tetamu penting, rakan niaga, atau pada majlis di mana rupa hidangan itu penting, Medjool jarang mengecewakan.',
-          'Ajwa pula menang dari segi makna. Untuk hadiah kepada ibu bapa, guru, jiran yang baru pulang dari umrah, atau mana-mana penerima yang menghargai kurma Madinah, Ajwa gred Jumbo atau VIP dalam kotak yang kemas membawa mesej yang Medjool tidak dapat sampaikan. Sebab itu Ajwa adalah pilihan paling kerap untuk hamper kurma Ramadan dan buah tangan.',
+          'Ajwa pula menang dari segi makna. Untuk hadiah kepada ibu bapa, guru, jiran yang baru pulang dari umrah, atau mana-mana penerima yang menghargai kurma Madinah, Ajwa gred Jumbo atau VIP dalam kotak yang kemas membawa mesej yang Medjool tidak dapat sampaikan. Sebab itu Ajwa adalah pilihan paling kerap untuk hamper kurma Ramadan dan buah tangan. Mahu yang siap berkotak? Ajwa dan Medjoul ada dalam [gift box kurma ready made](/kurma/ready-made), boleh dibeli dari 1 kotak.',
           'Untuk hadiah korporat dalam kuantiti besar — staff, klien, agensi — pilihan biasanya jatuh kepada Ajwa dalam kotak berjenama kerana kosnya lebih terkawal seunit dan maknanya lebih universal. Kalau itu yang anda cari, lihat [gift box kurma custom dengan logo anda](/kurma), yang sudah termasuk kurma, design percuma dan penghantaran seluruh Malaysia. Butiran harga, kuantiti minimum dan timeline Ramadan ada dalam [panduan gift kurma & hamper kurma korporat](/panduan/panduan-gift-kurma-hamper-korporat).',
         ],
       },
@@ -850,7 +851,7 @@ export const ARTIKEL: Artikel[] = [
     title: 'Bila Patut Order Kurma untuk Ramadan 2027? (Timeline Lengkap)',
     description:
       'Ramadan 1448H dijangka bermula 8 Februari 2027. Timeline lengkap bila patut beli kurma online untuk rumah, bila peniaga perlu order borong, tarikh akhir sahkan gift kurma dan hamper kurma korporat (1 Februari 2027), dan cara simpan stok supaya tahan hingga Syawal.',
-    updated: '2026-11',
+    updated: '2027-01',
     sections: [
       {
         heading: 'Ramadan 2027 dijangka bermula 8 Februari: kenapa tarikh order anda penting',
@@ -875,6 +876,7 @@ export const ARTIKEL: Artikel[] = [
           'Gift box kurma custom mengikut jadual yang berbeza daripada beli kurma untuk rumah, kerana ada proses design, cetakan dan pembungkusan sebelum kotak boleh dihantar. Ikut proses sebenar kami: design dan deposit 50% perlu disahkan dahulu, kemudian produksi mengambil lebih kurang 2 minggu bekerja, bergantung pada kuantiti.',
           'Oleh itu tarikh akhir untuk gift kurma Ramadan 2027 ialah 1 Februari 2027. Sahkan design dan deposit selewat-lewatnya pada tarikh itu supaya kotak siap sebelum hari pertama puasa. Mula dari Disember atau awal Januari kalau kuantiti besar, perlu beberapa pusingan semakan design, atau agihan ke berbilang alamat seperti cawangan.',
           'Untuk syarikat, GLC dan agensi kerajaan, hamper kurma korporat bermula serendah 50 kotak dan boleh sehingga 2,000 kotak lebih, dengan harga sudah termasuk kurma (Ajwa, Mariami atau Safawi) dan khidmat reka bentuk percuma. Kira harga ikut kuantiti di page [gift kurma custom](/kurma), atau terus ke page [hamper kurma korporat](/kurma/korporat) untuk sebut harga rasmi. Panduan penuh harga dan proses ada dalam [panduan gift kurma & hamper korporat](/panduan/panduan-gift-kurma-hamper-korporat).',
+          'Terlepas tarikh itu, atau perlukan kurang daripada 50 kotak? [Gift box kurma ready made](/kurma/ready-made) guna design kotak sedia ada: beli dari 1 kotak, tiada proses design atau deposit, dan dihantar seperti pesanan runcit biasa. Ikut tarikh kurier runcit di atas, iaitu order sebelum 31 Januari untuk kebanyakan alamat.',
         ],
       },
       {

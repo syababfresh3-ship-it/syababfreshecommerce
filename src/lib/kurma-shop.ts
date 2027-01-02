@@ -90,19 +90,21 @@ export const SHOP_FAQ: ShopFaq[] = [
 export const READY_MADE_META = {
   title: 'Gift Box Kurma Ready Made — Siap Hantar, Beli dari 1 Kotak | SyababFresh',
   description:
-    'Gift box kurma siap bungkus: Libya, Ajwa, Safawi, Mariami, Medjoul & Royal Dates dalam kotak 100g hingga 1kg. Harga ikut kuantiti, bayar online, pos ke seluruh Malaysia.',
+    'Gift kurma siap bungkus, beli dari 1 kotak: Ajwa, Safawi, Mariami, Medjoul & Libya, 100g hingga 1kg. Harga ikut kuantiti, bayar online, pos seluruh Malaysia.',
 }
 export const READY_MADE_WA_TEXT =
   'Salam Syabab Dates 👋\n\nSaya nak order gift box kurma ready made. Boleh bantu?\n\nSaiz kotak / jenis kurma: ___\nKuantiti: ___\nHantar ke (negeri): ___'
 
-/** Kumpulan ikut saiz kotak (token saiz dalam nama; Royal Dates berasingan) — pelanggan banding jenis kurma pada saiz sama. */
+const ROYAL_SULTAN = 'The Royal & Sultan'
+/** Kumpulan ikut saiz kotak (token saiz dalam nama; siri The Royal & Sultan berasingan) — pelanggan banding jenis kurma pada saiz sama.
+ *  30 Dis 2026: produk "Royal Dates …" dinamakan semula "The Royal (…)" / "Sultan (…)" — padan ketiga-tiganya, jika tidak ia jatuh ke "Lain-lain". */
 export function readyMadeGroups<T extends { name: string }>(products: T[]): { label: string; slug: string; products: T[] }[] {
-  const order = ['Kotak 100g', 'Kotak 200g', 'Kotak 500g', 'Kotak 1kg', 'Royal Dates']
-  const of = (p: T) => /royal dates/i.test(p.name) ? 'Royal Dates'
+  const order = ['Kotak 100g', 'Kotak 200g', 'Kotak 500g', 'Kotak 1kg', ROYAL_SULTAN]
+  const of = (p: T) => /royal dates|\bthe royal\b|\bsultan\b/i.test(p.name) ? ROYAL_SULTAN
     : /\b1kg\b/i.test(p.name) ? 'Kotak 1kg' : /\b500g\b/i.test(p.name) ? 'Kotak 500g' : /\b200g\b/i.test(p.name) ? 'Kotak 200g' : /\b100g\b/i.test(p.name) ? 'Kotak 100g' : 'Lain-lain'
   const map = new Map<string, T[]>()
   for (const p of products) { const k = of(p); if (!map.has(k)) map.set(k, []); map.get(k)!.push(p) }
-  return [...order, 'Lain-lain'].filter(k => map.has(k)).map(k => ({ label: k, slug: k.toLowerCase().replace(/\s+/g, '-'), products: map.get(k)! }))
+  return [...order, 'Lain-lain'].filter(k => map.has(k)).map(k => ({ label: k, slug: k.toLowerCase().replace(/[^a-z0-9]+/g, '-'), products: map.get(k)! }))
 }
 
 // FAQ pembeli gift box ready made — UI + FAQPage JSON-LD. Fakta: tier kuantiti bermula 1 kotak (Sheet Giftbox 2027
@@ -115,11 +117,11 @@ export const READY_MADE_FAQ: ShopFaq[] = [
   },
   {
     q: 'Harga ikut kuantiti ke?',
-    a: 'Ya. Setiap produk ada beberapa tier kuantiti — pilih pada butang "Pilih saiz" dan harga sekotak turun bila kuantiti naik. Untuk kuantiti melebihi tier tertinggi, WhatsApp kami untuk sebut harga.',
+    a: 'Ya. Setiap produk ada beberapa tier kuantiti — pilih butang kuantiti pada kad produk (contoh: 10 kotak) dan harga sekotak turun bila kuantiti naik. Untuk kuantiti melebihi tier tertinggi, WhatsApp kami untuk sebut harga.',
   },
   {
     q: 'Saiz kotak dan jenis kurma apa yang ada?',
-    a: 'Kotak 100g, 200g, 500g dan 1kg untuk kurma Libya, Ajwa, Mariami, Safawi dan Medjoul, serta set Royal Dates. Jenis dan berat kurma tertera pada nama setiap produk; kotak dikumpul ikut saiz supaya senang banding.',
+    a: 'Kotak 100g, 200g, 500g dan 1kg untuk kurma Libya, Ajwa, Mariami, Safawi dan Medjoul, serta siri The Royal dan Sultan (termasuk kotak 250g). Jenis dan berat kurma tertera pada nama setiap produk; kotak dikumpul ikut saiz supaya senang banding.',
   },
   {
     q: 'Berapa lama penghantaran gift box?',
