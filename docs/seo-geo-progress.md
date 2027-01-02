@@ -12,14 +12,14 @@
 - URL sasaran kurma: subdomain **kurma.syababfresh.my** (canonical; pautan dari shop.syababfresh.my = "backlink" dalaman).
 
 ## 📊 Skor Semasa
-- **Mata:** 1260
+- **Mata:** 1270
 - **Level:** 4 — Juara Carian 🏆 *(naik 4 Nov 2026)*
 - **Streak:** 1 hari *(putus 28 Okt–1 Nov; sambung 2–5 Nov = 4 hari; putus 6–7 Nov → reset 0; 8 Nov = 1; putus 9 Nov → reset 0; mula semula 10 Nov = 1; putus 11–16 Nov → reset 0; 17 Nov = 1; putus 18–25 Nov → reset 0; 26 Nov = 1; putus 27 Nov–1 Jan → reset 0; 2 Jan = 1 — rekod jujur)*
 - **Pencapaian dibuka:** 14 / 20
 - **Kemaskini terakhir:** 2 Jan 2027
 
 > Level: 0–200 mata = Lv1 Baru Bermula · 201–500 = Lv2 Membina · 501–1000 = Lv3 Naik Carta · 1001+ = Lv4 Juara Carian
-> Nota skor: 720 mata dibawa dari papan "buah online" (sejarah penuh dalam Log Harian di bawah) + 30 (A5 GSC) + 80 (D1 Merchant Center), kedua-dua 2 Nov + 40 (B3) + 40 (A4) + 30 (C5) + 60 (C1), keempat-empat 3 Nov + 60 (C2) + 40 (C4) + 30 (B4), ketiga-tiga 4 Nov + 60 (C3) 5 Nov + 10 bonus luar senarai (feed MC kategori Google) 10 Nov + 20 bonus luar senarai (pautan funnel kurma → artikel) 17 Nov + 20 bonus luar senarai (pautan kontekstual kategori kurma → artikel & funnel) 26 Nov + 20 bonus luar senarai (pautan dalaman → /ready-made) 2 Jan. **Trek A SIAP 5/5. Trek C SIAP 5/5. NAIK LEVEL 4 🏆 pada 4 Nov (1060 mata), kini 1260.** Seterusnya: B2 (sahkan produk gift set DB dengan pemilik), D2–D3 manual pemilik, Trek E ukur via GSC.
+> Nota skor: 720 mata dibawa dari papan "buah online" (sejarah penuh dalam Log Harian di bawah) + 30 (A5 GSC) + 80 (D1 Merchant Center), kedua-dua 2 Nov + 40 (B3) + 40 (A4) + 30 (C5) + 60 (C1), keempat-empat 3 Nov + 60 (C2) + 40 (C4) + 30 (B4), ketiga-tiga 4 Nov + 60 (C3) 5 Nov + 10 bonus luar senarai (feed MC kategori Google) 10 Nov + 20 bonus luar senarai (pautan funnel kurma → artikel) 17 Nov + 20 bonus luar senarai (pautan kontekstual kategori kurma → artikel & funnel) 26 Nov + 20 bonus luar senarai (pautan dalaman → /ready-made) 2 Jan + 10 bonus luar senarai (harga & gred artikel dipadankan dengan kedai) 2 Jan. **Trek A SIAP 5/5. Trek C SIAP 5/5. NAIK LEVEL 4 🏆 pada 4 Nov (1060 mata), kini 1270.** Seterusnya: B2 (sahkan produk gift set DB dengan pemilik), D2–D3 manual pemilik, Trek E ukur via GSC.
 
 ## 📅 Fasa Runway Ramadan 2027
 | Fasa | Tempoh | Fokus |
@@ -115,6 +115,7 @@
 | 26 Nov 2026 | Pautan kontekstual kategori kurma → artikel & funnel (bonus luar senarai) — `/kategori/[slug]` dapat blok "Baca juga" di bawah intro, HANYA slug `kurma`/`kurma-*`: kurma-ajwa → panduan-kurma-ajwa + kurma-medjool-vs-ajwa; kurma-medjoul → kurma-medjool-vs-ajwa + jenis-kurma-malaysia; kurma-safawi/mariami/sukkari → jenis-kurma-malaysia + bila-order-kurma-ramadan-2027; semua kategori kurma + 1 pautan kedai kurma (/kurma/shop via kurmaPath → subdomain) + 1 gift landing (/kurma, anchor "gift box kurma custom"). Anchor berkata kunci; slug artikel disemak terhadap ARTIKEL; UI lain & kategori bukan kurma tak disentuh. Streak putus 18–25 Nov → reset, commit ini streak 1 — **1240 mata** | +20 | 1 |
 | 10–14 Dis 2026 | *(direkod lewat pada 2 Jan)* Gift Box Ready Made: seksyen & menu di /kurma/shop + skrip setup produk (734c46f, 10 Dis) → satu produk per jenis × saiz dengan tier kuantiti (a61d73f, 11 Dis) → page sendiri `/kurma/ready-made` (cb2100d, 14 Dis): metadata, H1, BreadcrumbList + ItemList + FAQPage, sitemap kurma, nav & footer, teaser di /kurma/shop, alihan pautan lama #gift-box. Berkait B2 (mata ikut B2 bila pemilik sahkan) | +0 | — |
 | 2 Jan 2027 | Pautan dalaman → /ready-made (bonus luar senarai) — 5 artikel kurma (gift hamper korporat · bila order Ramadan · jenis kurma · kurma Ajwa · Medjool vs Ajwa), GIFT_FAQ soalan kuantiti minimum, footer kedai, `/kategori/kurma*` dan `/kategori/gift-box`; semua via kurmaPath, anchor berbeza. llms.txt: entri Ready Made + harga custom RM4.50 → RM4.90 (sheet 2027). /ready-made: kumpulan "The Royal & Sultan" (dulu jatuh ke "Lain-lain" selepas nama produk ditukar), frasa "gift kurma" dalam meta description & intro, FAQ dikemas kini. Streak putus 27 Nov–1 Jan → reset, commit ini streak 1 — **1260 mata** (a3bf7d0) | +20 | 1 |
+| 2 Jan 2027 | Harga & gred dalam 4 artikel kurma dipadankan dengan kedai (bonus luar senarai) — Medjool vs Ajwa: harga Nov 2026 (Ajwa Large RM72 · Jumbo RM83 · VIP RM99; Medjool Large/Jumbo/Super Jumbo) → harga semasa Ajwa RM39–RM69/kg & Medjool Mix Large–Jumbo RM79/kg, +1 FAQ "Berapa harga kurma Ajwa dan Medjool sekilo?" (masuk FAQPage). Gred "Medium", pek 300g & Medjool 100g yang tidak dijual lagi dibuang dari jenis-kurma-malaysia, panduan-kurma-ajwa (tajuk ikut nama gred kedai) & bila-order-kurma-ramadan-2027. Belum dibetulkan: teks kategori di DB (`kurma-ajwa`, `kurma-safawi`, `kurma-medjoul`) masih sebut gred lama — perlu keputusan pemilik. Kerja kedua hari ini, streak kekal 1 — **1270 mata** (3eeb11a) | +10 | 1 |
 
 ---
 

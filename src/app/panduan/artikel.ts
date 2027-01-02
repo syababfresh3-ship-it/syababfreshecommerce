@@ -251,7 +251,7 @@ export const ARTIKEL: Artikel[] = [
     title: 'Jenis Kurma di Malaysia: Beza Ajwa, Safawi, Medjoul, Mariami & Sukkari',
     description:
       'Keliru nak pilih kurma mana? Panduan bandingkan lima jenis kurma paling popular di Malaysia — rasa, tekstur, harga dan yang mana sesuai untuk makan harian, hidangan tetamu atau hadiah.',
-    updated: '2026-07',
+    updated: '2027-01',
     sections: [
       {
         heading: 'Kenapa kurma ada banyak jenis?',
@@ -272,7 +272,7 @@ export const ARTIKEL: Artikel[] = [
         heading: 'Safawi — hitam memanjang, sedikit rasa karamel',
         body: [
           'Juga dari Madinah, tetapi bentuknya lebih panjang dan kulitnya lebih berkilat berbanding Ajwa. Isinya lembut dengan manis sederhana, dan ada sedikit nota karamel yang tidak ada pada Ajwa.',
-          'Safawi sering jadi pilihan orang yang suka profil Ajwa tetapi mahukan sesuatu yang sedikit lebih manis dan lebih berpatutan. Ia juga digredkan Medium, Large dan Jumbo.',
+          'Safawi sering jadi pilihan orang yang suka profil Ajwa tetapi mahukan sesuatu yang sedikit lebih manis dan lebih berpatutan. Di kedai kami ia ada dalam gred A (saiz asas) dan Jumbo.',
           'Pilih Safawi kalau: anda mahu kurma harian yang mudah diterima semua orang di rumah, termasuk kanak-kanak. [Lihat pilihan Safawi](/kategori/kurma-safawi).',
         ],
       },
@@ -281,14 +281,14 @@ export const ARTIKEL: Artikel[] = [
         body: [
           'Digelar raja kurma, dan sebaik anda pegang sebiji anda akan faham kenapa. Medjoul jauh lebih besar daripada kurma biasa, isinya sangat tebal dan lembap, dan rasanya paling hampir kepada karamel atau gula perang antara semua jenis.',
           'Kerana saiznya, satu biji Medjoul sudah cukup mengenyangkan sebagai snek. Ia juga kurma yang paling sesuai dibelah dan diisi dengan badam, keju atau mentega kacang — sesuatu yang sukar dibuat dengan kurma yang lebih kecil.',
-          'Medjoul yang sampai ke Malaysia banyak datang dari Palestin. Ia digredkan Large, Jumbo dan Super Jumbo, dan harganya naik ketara mengikut saiz.',
+          'Medjoul yang sampai ke Malaysia banyak datang dari Palestin. Ia lazimnya digredkan Large, Jumbo dan Super Jumbo, dan harganya naik mengikut saiz. Di kedai kami sekarang ia dijual sebagai Mix Large–Jumbo, dua saiz dalam satu pek.',
           'Pilih Medjoul kalau: anda mahu kurma yang terasa mewah, untuk dihidang kepada tetamu penting atau dijadikan hadiah tanpa perlu apa-apa hiasan tambahan. [Lihat pilihan Medjoul](/kategori/kurma-medjoul). Masih timbang antara dua kurma premium ini? Baca [Medjool vs Ajwa: mana satu untuk anda](/panduan/kurma-medjool-vs-ajwa).',
         ],
       },
       {
         heading: 'Mariami — lembut, kulit nipis, mesra semua orang',
         body: [
-          'Mariami ialah kurma harian yang paling ramai kenal di Malaysia. Isinya lembut, kulitnya nipis, dan manisnya mesra tanpa terlalu pekat. Ia digredkan A, AA dan AAA mengikut saiz, dengan AAA yang paling besar dan paling seragam.',
+          'Mariami ialah kurma harian yang paling ramai kenal di Malaysia. Isinya lembut, kulitnya nipis, dan manisnya mesra tanpa terlalu pekat. Ia digredkan mengikut saiz biji: A, AA, AAA dan Jumbo.',
           'Kerana teksturnya lembut dan tidak melekit, Mariami senang dimakan kanak-kanak dan warga emas, dan senang juga dicincang masuk ke dalam smoothie, bubur atau kuih.',
           'Pilih Mariami kalau: anda mahu stok kurma tetap di rumah yang semua orang boleh makan, pada harga yang tidak membebankan. [Lihat pilihan Mariami](/kategori/kurma-mariami).',
         ],
@@ -314,7 +314,7 @@ export const ARTIKEL: Artikel[] = [
         body: [
           'Untuk makan setiap hari tanpa rasa memberat — Ajwa atau Mariami.',
           'Untuk hidangan tetamu yang nampak menarik di dulang — Safawi Jumbo atau Medjoul.',
-          'Untuk hadiah dan bingkisan — Medjoul Super Jumbo, Ajwa gred besar, atau [gift box kurma siap bungkus](/kurma/ready-made) yang boleh dibeli dari 1 kotak. Kalau hadiah itu untuk staff, klien atau majlis dalam kuantiti besar, baca [panduan gift kurma & hamper korporat](/panduan/panduan-gift-kurma-hamper-korporat) untuk harga kotak custom dan timeline tempahan Ramadan.',
+          'Untuk hadiah dan bingkisan — Medjoul, Ajwa gred besar, atau [gift box kurma siap bungkus](/kurma/ready-made) yang boleh dibeli dari 1 kotak. Kalau hadiah itu untuk staff, klien atau majlis dalam kuantiti besar, baca [panduan gift kurma & hamper korporat](/panduan/panduan-gift-kurma-hamper-korporat) untuk harga kotak custom dan timeline tempahan Ramadan.',
           'Untuk yang memang suka manis — Sukkari.',
           'Untuk yang tak suka kurma lembik — Deglet Noor Tunisia atau Mabroom.',
           'Kalau anda betul-betul tidak pasti, mula dengan pek 100g beberapa jenis berbeza. Lebih murah daripada membeli sekilo kurma yang akhirnya tidak menepati selera anda. [Lihat semua kurma](/kategori/kurma). Mahu cepat? [Beli kurma online](/kurma/shop) terus di kedai kurma kami, atau tempah [hamper dan gift kurma](/kurma) untuk hadiah.',
@@ -349,7 +349,7 @@ export const ARTIKEL: Artikel[] = [
       },
       {
         q: 'Gred A, AA, AAA pada Mariami tu apa maksudnya?',
-        a: 'Ia gred saiz. AAA paling besar dan paling seragam bentuknya, diikuti AA, kemudian A. Rasa asasnya sama — yang berubah ialah saiz biji dan penampilan.',
+        a: 'Ia gred saiz. Antara ketiga-tiganya, AAA paling besar dan paling seragam bentuknya, diikuti AA, kemudian A. Rasa asasnya sama — yang berubah ialah saiz biji dan penampilan.',
       },
       {
         q: 'Kurma saya dah keras. Boleh selamatkan tak?',
@@ -363,10 +363,10 @@ export const ARTIKEL: Artikel[] = [
   },
   {
     slug: 'panduan-kurma-ajwa',
-    title: 'Panduan Kurma Ajwa: Beza Gred Medium, Large, Jumbo & Cara Simpan',
+    title: 'Panduan Kurma Ajwa: Beza Gred A, AA, Large, Jumbo, VIP & Cara Simpan',
     description:
       'Semua yang perlu anda tahu tentang kurma Ajwa Madinah — apa beza gred A, AA, Large, Aliyah, Jumbo dan VIP, gred mana untuk tujuan apa, ciri Ajwa yang biasa, dan cara simpan supaya kekal lembut.',
-    updated: '2026-07',
+    updated: '2027-01',
     sections: [
       {
         heading: 'Apa itu kurma Ajwa?',
@@ -380,18 +380,18 @@ export const ARTIKEL: Artikel[] = [
         heading: 'Gred Ajwa: apa sebenarnya yang berbeza?',
         body: [
           'Ini soalan paling kerap ditanya, dan jawapannya lebih mudah daripada yang disangka: gred Ajwa ialah gred SAIZ, bukan gred rasa. Ajwa AA dan Ajwa VIP datang dari kultivar yang sama dengan profil rasa yang sama. Yang berbeza ialah saiz biji dan keseragaman bentuk.',
-          'A ialah saiz asas — muat sekali suap dan paling menjimatkan. AA satu tingkat lebih berisi dan seragam. Large lebih padat. Aliyah pula pek saiz bercampur yang lebih berpatutan. Jumbo ketara lebih besar dengan isi yang lebih tebal. VIP pula disaring pada saiz paling besar dan bentuk paling seragam, jadi ia yang paling menonjol bila disusun dalam bekas atau dulang.',
+          'A ialah saiz asas — muat sekali suap dan paling menjimatkan. AA satu tingkat lebih berisi dan seragam. Large lebih padat. Aliyah pula pek saiz bercampur. Jumbo ketara lebih besar dengan isi yang lebih tebal. VIP pula disaring pada saiz paling besar dan bentuk paling seragam, jadi ia yang paling menonjol bila disusun dalam bekas atau dulang.',
           'Kerana rasa asasnya sama, memilih gred sebenarnya soal tujuan dan bajet — bukan soal mana lebih sedap.',
         ],
       },
       {
         heading: 'Gred mana untuk tujuan apa',
         body: [
-          'Untuk makan harian dan bekalan berterusan — Medium. Ia memberi rasa Ajwa yang sama pada harga paling rendah, jadi anda boleh simpan stok tanpa fikir panjang.',
+          'Untuk makan harian dan bekalan berterusan — gred A. Ia memberi rasa Ajwa yang sama pada harga paling rendah, jadi anda boleh simpan stok tanpa fikir panjang.',
           'Untuk hidangan tetamu yang singgah — Large. Saiznya sudah cukup cantik untuk dihidang, tetapi masih berpatutan untuk dibeli kerap.',
           'Untuk majlis, jamuan dan dulang buka puasa — Jumbo. Saiz besar menyerlah bila disusun dalam bekas kaca atau dulang.',
           'Untuk hadiah dan bingkisan — gred VIP atau [gift box Ajwa siap bungkus](/kurma/ready-made). Kalau anda mahu sesuatu yang nampak berkelas tanpa perlu bungkusan tambahan, di sinilah tempatnya. Untuk hadiah syarikat atau agensi dalam kuantiti besar, Ajwa dalam kotak berjenama biasanya lebih praktikal — lihat panduan [hamper kurma korporat](/panduan/panduan-gift-kurma-hamper-korporat).',
-          'Ada juga pilihan Aliyah Mix — saiz bercampur dalam satu pek. Kerana tidak disaring ketat pada satu saiz, harganya lebih berpatutan. Sesuai bila anda mementingkan rasa dan kuantiti berbanding keseragaman rupa, seperti untuk agihan atau bekalan surau.',
+          'Ada juga pilihan Aliyah Mix — saiz bercampur dalam satu pek. Sesuai bila anda mementingkan rasa berbanding keseragaman rupa. Kalau yang dicari harga paling rendah untuk agihan atau bekalan surau, gred A lebih menjimatkan.',
         ],
       },
       {
@@ -415,7 +415,7 @@ export const ARTIKEL: Artikel[] = [
         heading: 'Saiz pek mana yang berbaloi?',
         body: [
           'Pek 100g sesuai kalau anda belum pernah mencuba Ajwa, atau mahu membandingkan gred sebelum membeli banyak. Ia juga saiz yang senang dijadikan buah tangan ringkas.',
-          'Pek 300g dan 500g adalah saiz kegunaan rumah — cukup untuk seminggu dua bagi kebanyakan keluarga tanpa risiko kurma terlalu lama terdedah.',
+          'Pek 250g dan 500g adalah saiz kegunaan rumah — cukup untuk seminggu dua bagi kebanyakan keluarga tanpa risiko kurma terlalu lama terdedah.',
           'Pek 1kg ke atas hingga karton lebih berbaloi dari segi harga seunit, tetapi hanya kalau anda memang menghabiskannya — untuk keluarga besar, agihan surau dan masjid, majlis, atau jualan semula. Kalau tidak, kurma yang tersimpan terlalu lama akan mengeras walaupun disimpan dengan betul. Belum pasti Ajwa pilihan anda? [Banding dengan jenis kurma lain](/kategori/kurma). Untuk pesanan pantas, [beli kurma online](/kurma/shop); untuk hadiah korporat atau raya, lihat [hamper/gift kurma](/kurma).',
         ],
       },
@@ -438,7 +438,7 @@ export const ARTIKEL: Artikel[] = [
       },
       {
         q: 'Ajwa Aliyah Mix tu apa?',
-        a: 'Ia pek Ajwa Aliyah dengan saiz bercampur — ada yang sederhana, ada yang lebih besar. Kerana tidak disaring pada satu saiz tetap, harganya lebih berpatutan. Sesuai bila rasa dan kuantiti lebih penting daripada keseragaman rupa.',
+        a: 'Ia pek Ajwa Aliyah dengan saiz bercampur — ada yang sederhana, ada yang lebih besar. Sesuai bila rasa lebih penting daripada keseragaman rupa. Kalau bajet yang utama, gred A paling menjimatkan.',
       },
       {
         q: 'Kenapa Ajwa saya mengeras?',
@@ -450,7 +450,7 @@ export const ARTIKEL: Artikel[] = [
       },
       {
         q: 'Berapa pek patut saya beli?',
-        a: 'Mulakan dengan 100g kalau belum pernah mencuba. Untuk kegunaan rumah, 300g hingga 500g paling praktikal. Pek 1kg ke atas berbaloi hanya kalau anda memang menghabiskannya — kurma yang terlalu lama tersimpan akan mengeras.',
+        a: 'Mulakan dengan 100g kalau belum pernah mencuba. Untuk kegunaan rumah, 250g hingga 500g paling praktikal. Pek 1kg ke atas berbaloi hanya kalau anda memang menghabiskannya — kurma yang terlalu lama tersimpan akan mengeras.',
       },
     ],
   },
@@ -746,12 +746,12 @@ export const ARTIKEL: Artikel[] = [
   },
   {
     // C2 (4 Nov 2026) — frasa sasaran: "kurma medjool online", "kurma ajwa online malaysia", "beli kurma online".
-    // Harga = harga semasa kedai (DB products/variants, 4 Nov 2026); kemas kini bila harga berubah ketara.
+    // Harga & gred = kedai semasa (DB products/variants, 2 Jan 2027); kemas kini bila harga atau gred yang dijual berubah.
     slug: 'kurma-medjool-vs-ajwa',
     title: 'Kurma Medjool vs Ajwa: Mana Satu Untuk Anda?',
     description:
       'Nak beli kurma online tapi keliru antara Medjool dan Ajwa? Bandingkan asal-usul (Lembah Jordan & Palestin vs Madinah), saiz, tekstur, manis, harga ikut gred, dan mana sesuai untuk makan harian, tetamu atau hadiah — sebelum anda order kurma Medjool online atau kurma Ajwa online Malaysia.',
-    updated: '2026-11',
+    updated: '2027-01',
     sections: [
       {
         heading: 'Dua kurma paling dicari, dua dunia yang berbeza',
@@ -779,15 +779,15 @@ export const ARTIKEL: Artikel[] = [
       {
         heading: 'Harga dan gred: apa yang anda bayar sebenarnya',
         body: [
-          'Kedua-dua kurma ini digredkan ikut saiz biji, bukan ikut rasa — Large, Jumbo dan Super Jumbo untuk Medjool; A, AA, Large, Aliyah, Jumbo dan VIP untuk Ajwa. Rasa asas dalam satu kultivar lebih kurang sama; yang naik bersama gred ialah saiz, keseragaman dan rupa di atas dulang. Jadi kalau kurma itu untuk dimakan sendiri, gred rendah bukan pilihan yang salah.',
-          'Di kedai kami pada masa artikel ini ditulis, Ajwa bermula sekitar RM12 untuk pek 100g gred AA, dan sekilo gred Large sekitar RM72, Jumbo RM83, VIP RM99. Medjool Palestin sekilo pula sekitar RM79 untuk Large, RM89 Jumbo dan RM99 Super Jumbo, dengan pek 100g sekitar RM15 hingga RM17 untuk mencuba. Harga boleh berubah ikut kiriman dan musim, jadi semak harga semasa pada page produk sebelum order.',
-          'Dua perkara yang mengubah nilai sebenar: pertama, sekilo Medjool mengandungi lebih sedikit biji berbanding sekilo Ajwa kerana saiznya, jadi harga per biji Medjool lebih tinggi. Kedua, Ajwa gred tinggi dan Medjool gred tinggi sebenarnya berada dalam julat harga yang hampir sama — apa yang anda pilih antara keduanya lebih bergantung pada tujuan daripada bajet. [Lihat semua gred Ajwa](/kategori/kurma-ajwa), dan untuk pecahan gred yang lebih terperinci baca [panduan kurma Ajwa](/panduan/panduan-kurma-ajwa).',
+          'Kedua-dua kurma ini digredkan ikut saiz biji, bukan ikut rasa — lazimnya Large, Jumbo dan Super Jumbo untuk Medjool; A, AA, Large, Aliyah, Jumbo dan VIP untuk Ajwa. Rasa asas dalam satu kultivar lebih kurang sama; yang naik bersama gred ialah saiz, keseragaman dan rupa di atas dulang. Jadi kalau kurma itu untuk dimakan sendiri, gred rendah bukan pilihan yang salah.',
+          'Di kedai kami pada Januari 2027, harga sekilo Ajwa ialah RM39 untuk gred A, RM49 AA, RM59 Large, dan RM69 untuk Aliyah, Jumbo dan VIP. Medjool Palestin dijual sebagai Mix Large–Jumbo, iaitu dua saiz dalam satu pek, pada RM79 sekilo. Untuk mencuba, Ajwa Large ada dalam pek 100g (RM5.90) dan Medjool dalam pek 250g (RM19.75). Harga boleh berubah ikut kiriman dan musim, jadi semak harga semasa pada page produk sebelum order.',
+          'Dua perkara yang mengubah nilai sebenar: pertama, sekilo Medjool mengandungi lebih sedikit biji berbanding sekilo Ajwa kerana saiznya, jadi harga per biji Medjool lebih tinggi. Kedua, beza sekilo antara Ajwa gred tinggi dan Medjool hanya sekitar RM10 — pada tahap itu, pilihan anda lebih bergantung pada tujuan daripada bajet. Kalau bajet yang utama, harga Ajwa gred A kira-kira separuh harga Medjool. [Lihat semua gred Ajwa](/kategori/kurma-ajwa), dan untuk pecahan gred yang lebih terperinci baca [panduan kurma Ajwa](/panduan/panduan-kurma-ajwa).',
         ],
       },
       {
         heading: 'Untuk makan harian: Ajwa lebih mesra, Medjool lebih mengenyangkan',
         body: [
-          'Untuk kurma yang anda makan setiap pagi atau setiap kali berbuka, Ajwa biasanya pilihan yang lebih praktikal. Manisnya sederhana, ia tidak memberat, senang disimpan pada suhu bilik dalam bekas kedap udara, dan gred Medium atau Large sudah lebih daripada cukup untuk kegunaan sendiri. Ramai yang kekalkan stok Ajwa sepanjang tahun atas sebab inilah.',
+          'Untuk kurma yang anda makan setiap pagi atau setiap kali berbuka, Ajwa biasanya pilihan yang lebih praktikal. Manisnya sederhana, ia tidak memberat, senang disimpan pada suhu bilik dalam bekas kedap udara, dan gred A atau Large sudah lebih daripada cukup untuk kegunaan sendiri. Ramai yang kekalkan stok Ajwa sepanjang tahun atas sebab inilah.',
           'Medjool pula lebih sesuai sebagai snek yang berdiri sendiri. Sebiji selepas senaman, sebiji dibelah dan diisi dengan badam atau mentega kacang, atau sebiji sebagai pengganti pencuci mulut selepas makan malam. Kerana saiz dan kandungan gulanya, sebiji Medjool sudah mengenyangkan seperti dua tiga biji kurma biasa — jadi ia kurma untuk dinikmati perlahan, bukan dikunyah sedozen tanpa sedar.',
           'Untuk kanak-kanak dan warga emas, kedua-duanya boleh; cuma Medjool perlu dibelah dan dibuang biji dahulu kerana saiz dan kelekitannya, manakala Ajwa lebih senang dimakan terus.',
         ],
@@ -795,7 +795,7 @@ export const ARTIKEL: Artikel[] = [
       {
         heading: 'Untuk tetamu dan hadiah: Medjool nampak mewah, Ajwa bermakna',
         body: [
-          'Bila kurma itu untuk orang lain, pertimbangannya bertukar. Di atas dulang hidangan, Medjool Jumbo atau Super Jumbo adalah kurma yang paling cepat menarik perhatian — besar, berkilat, dan terasa mewah walaupun tanpa hiasan. Kalau anda hidang kurma kepada tetamu penting, rakan niaga, atau pada majlis di mana rupa hidangan itu penting, Medjool jarang mengecewakan.',
+          'Bila kurma itu untuk orang lain, pertimbangannya bertukar. Di atas dulang hidangan, Medjool gred besar adalah kurma yang paling cepat menarik perhatian — besar, berkilat, dan terasa mewah walaupun tanpa hiasan. Kalau anda hidang kurma kepada tetamu penting, rakan niaga, atau pada majlis di mana rupa hidangan itu penting, Medjool jarang mengecewakan.',
           'Ajwa pula menang dari segi makna. Untuk hadiah kepada ibu bapa, guru, jiran yang baru pulang dari umrah, atau mana-mana penerima yang menghargai kurma Madinah, Ajwa gred Jumbo atau VIP dalam kotak yang kemas membawa mesej yang Medjool tidak dapat sampaikan. Sebab itu Ajwa adalah pilihan paling kerap untuk hamper kurma Ramadan dan buah tangan. Mahu yang siap berkotak? Ajwa dan Medjoul ada dalam [gift box kurma ready made](/kurma/ready-made), boleh dibeli dari 1 kotak.',
           'Untuk hadiah korporat dalam kuantiti besar — staff, klien, agensi — pilihan biasanya jatuh kepada Ajwa dalam kotak berjenama kerana kosnya lebih terkawal seunit dan maknanya lebih universal. Kalau itu yang anda cari, lihat [gift box kurma custom dengan logo anda](/kurma), yang sudah termasuk kurma, design percuma dan penghantaran seluruh Malaysia. Butiran harga, kuantiti minimum dan timeline Ramadan ada dalam [panduan gift kurma & hamper kurma korporat](/panduan/panduan-gift-kurma-hamper-korporat).',
         ],
@@ -803,8 +803,8 @@ export const ARTIKEL: Artikel[] = [
       {
         heading: 'Beli kurma online: apa perlu semak sebelum order Medjool atau Ajwa',
         body: [
-          'Sama ada anda mahu kurma Medjool online atau kurma Ajwa online Malaysia, tiga perkara yang patut anda semak sebelum tekan bayar. Pertama, gred dinyatakan dengan jelas — "Ajwa" tanpa gred biasanya bermaksud Medium, dan harga patut mencerminkannya. Kedua, negara asal disebut; Medjool dari Lembah Jordan atau Palestin, Ajwa dari Madinah. Ketiga, berat bersih dan tarikh pembungkusan, kerana kurma yang terlalu lama di rak akan mengeras walaupun belum tamat tempoh.',
-          'Kalau anda belum pasti yang mana lebih kena dengan selera, cara paling murah ialah beli pek 100g kedua-duanya dahulu — kosnya kurang daripada RM35 untuk dua pek, jauh lebih jimat daripada membeli sekilo kurma yang akhirnya tidak habis. Semua pilihan Medjool, Ajwa dan kurma lain ada dalam satu page di [kedai kurma online kami](/kurma/shop); pilih saiz, tambah ke troli, bayar online dan kami pos terus ke rumah. Kalau belian ini untuk Ramadan, semak dulu [bila patut order untuk Ramadan 2027](/panduan/bila-order-kurma-ramadan-2027) supaya bungkusan sampai sebelum hari pertama puasa.',
+          'Sama ada anda mahu kurma Medjool online atau kurma Ajwa online Malaysia, tiga perkara yang patut anda semak sebelum tekan bayar. Pertama, gred dinyatakan dengan jelas — "Ajwa" tanpa gred biasanya bermaksud gred asas (A), dan harga patut mencerminkannya. Kedua, negara asal disebut; Medjool dari Lembah Jordan atau Palestin, Ajwa dari Madinah. Ketiga, berat bersih dan tarikh pembungkusan, kerana kurma yang terlalu lama di rak akan mengeras walaupun belum tamat tempoh.',
+          'Kalau anda belum pasti yang mana lebih kena dengan selera, cara paling murah ialah beli pek kecil kedua-duanya dahulu — Ajwa Large 100g dan Medjool 250g berjumlah RM25.65 (harga Januari 2027, belum termasuk penghantaran), jauh lebih jimat daripada membeli sekilo kurma yang akhirnya tidak habis. Semua pilihan Medjool, Ajwa dan kurma lain ada dalam satu page di [kedai kurma online kami](/kurma/shop); pilih saiz, tambah ke troli, bayar online dan kami pos terus ke rumah. Kalau belian ini untuk Ramadan, semak dulu [bila patut order untuk Ramadan 2027](/panduan/bila-order-kurma-ramadan-2027) supaya bungkusan sampai sebelum hari pertama puasa.',
         ],
       },
       {
@@ -821,8 +821,12 @@ export const ARTIKEL: Artikel[] = [
         a: 'Medjool. Rasanya pekat seperti karamel atau gula perang. Ajwa manisnya paling halus antara kurma popular, jadi lebih sesuai untuk orang yang rasa kurma lain terlalu manis.',
       },
       {
+        q: 'Berapa harga kurma Ajwa dan Medjool sekilo?',
+        a: 'Di kedai SyababFresh pada Januari 2027: Ajwa gred A RM39, AA RM49, Large RM59, dan Aliyah, Jumbo atau VIP RM69 sekilo. Medjool Palestin (Mix Large–Jumbo) RM79 sekilo. Harga belum termasuk penghantaran dan boleh berubah ikut kiriman, jadi semak page produk sebelum order.',
+      },
+      {
         q: 'Kenapa Medjool lebih mahal per biji berbanding Ajwa?',
-        a: 'Saiznya dua hingga tiga kali lebih besar, jadi sekilo Medjool mengandungi lebih sedikit biji. Harga sekilo Medjool dan Ajwa gred tinggi sebenarnya hampir sama; yang berbeza ialah harga per biji.',
+        a: 'Saiznya dua hingga tiga kali lebih besar, jadi sekilo Medjool mengandungi lebih sedikit biji. Harga sekilo Medjool hanya sekitar RM10 lebih tinggi daripada Ajwa gred Jumbo atau VIP; yang jauh berbeza ialah harga per biji.',
       },
       {
         q: 'Medjool dari mana sebenarnya?',
@@ -830,11 +834,11 @@ export const ARTIKEL: Artikel[] = [
       },
       {
         q: 'Kurma mana lebih sesuai untuk hadiah?',
-        a: 'Medjool Jumbo atau Super Jumbo kalau anda mahu hadiah yang nampak mewah di atas dulang. Ajwa gred besar kalau penerima menghargai kurma Madinah dan maknanya. Untuk hadiah korporat kuantiti besar, Ajwa dalam kotak berjenama biasanya pilihan paling praktikal.',
+        a: 'Medjool gred besar kalau anda mahu hadiah yang nampak mewah di atas dulang. Ajwa gred besar kalau penerima menghargai kurma Madinah dan maknanya. Untuk hadiah korporat kuantiti besar, Ajwa dalam kotak berjenama biasanya pilihan paling praktikal.',
       },
       {
         q: 'Boleh beli kurma Medjool online dan Ajwa online dalam satu order?',
-        a: 'Boleh. Kedua-duanya ada di kedai kurma online kami di /kurma/shop bersama Safawi, Mariami dan Sukkari — pilih saiz, tambah ke troli dan bayar sekali. Pek 100g sesuai untuk mencuba sebelum beli sekilo.',
+        a: 'Boleh. Kedua-duanya ada di kedai kurma online kami di /kurma/shop bersama Safawi, Mariami dan Sukkari — pilih saiz, tambah ke troli dan bayar sekali. Pek kecil (Ajwa dari 100g, Medjool dari 250g) sesuai untuk mencuba sebelum beli sekilo.',
       },
       {
         q: 'Medjool kena simpan dalam peti sejuk ke?',
@@ -864,7 +868,7 @@ export const ARTIKEL: Artikel[] = [
       {
         heading: 'Timeline undur: November hingga minggu pertama Ramadan',
         body: [
-          'November hingga Disember 2026: fasa survey dan order awal. Ini masa terbaik untuk mencuba jenis kurma yang anda belum biasa; pek 100g Ajwa atau Medjoul cukup untuk rasa sebelum beli sekilo. Kalau anda sudah tahu apa yang anda mahu, order terus; kurma tahan berbulan-bulan dalam bekas kedap udara, jadi tiada rugi menyimpan awal.',
+          'November hingga Disember 2026: fasa survey dan order awal. Ini masa terbaik untuk mencuba jenis kurma yang anda belum biasa; pek kecil Ajwa (dari 100g) atau Medjoul (dari 250g) cukup untuk rasa sebelum beli sekilo. Kalau anda sudah tahu apa yang anda mahu, order terus; kurma tahan berbulan-bulan dalam bekas kedap udara, jadi tiada rugi menyimpan awal.',
           'Awal hingga pertengahan Januari 2027: tetingkap paling selamat untuk order runcit dan borong. Stok Ramadan sudah masuk, pilihan masih lengkap, dan kurier belum sesak. Pesanan yang disahkan dalam tempoh ini sampai ke Lembah Klang dalam 24 jam dan ke negeri lain, termasuk Sabah dan Sarawak, dalam 1–3 hari bekerja.',
           'Akhir Januari 2027: panggilan terakhir untuk penghantaran pos dan kurier. Pesanan yang dibuat sebelum 31 Januari masih selamat sampai sebelum 8 Februari ke hampir semua alamat, dengan 1–3 hari bekerja kurier ditambah penampan musim. Selepas itu, Sabah, Sarawak dan kawasan pedalaman menjadi tidak pasti.',
           'Februari 2027: minggu-minggu terakhir, bergantung lokasi. Lembah Klang masih boleh dihantar dalam 24 jam, dan COD tersedia untuk kawasan tertentu. Untuk kawasan lain, pilihan paling selamat ialah ambil sendiri di premis kami di Bandar Baru Bangi; WhatsApp dahulu untuk sahkan stok dan masa. Jangan harapkan pos untuk pesanan yang dibuat pada minggu pertama Ramadan.',
