@@ -136,7 +136,20 @@ export function ShopCard({ product }: { product: ShopProduct }) {
 
           {soldOut ? null : hasDims ? (
             <Link href={`/products/${product.slug}`} className="w-full sm:w-auto sm:self-end text-center text-[12px] font-bold text-gray-700 border border-gray-300 rounded-full px-3 py-2">Pilih di kedai</Link>
-          ) : hasVariants ? null : qtyOf(null) === 0 ? (
+          ) : hasVariants ? (
+            // Label saiz panjang (cth "1 karton · 24 kotak", set bundle) tak muat jadi butang saiz → buka senarai di bawah.
+            // Tanpa butang ini kad tiada cara beli langsung (26 Dis – 2 Jan 2027: 10 produk kurma terjejas).
+            <button
+              type="button"
+              onClick={() => setOpen(o => !o)}
+              aria-expanded={open}
+              aria-label={`${open ? 'Tutup' : 'Pilih'} saiz ${product.name}`}
+              className="w-full sm:w-auto sm:self-end inline-flex items-center justify-center gap-1 h-9 px-3 rounded-full text-[12px] font-bold text-white shadow-[0_4px_12px_rgba(225,29,42,0.32)] active:scale-95 transition"
+              style={{ background: RED }}
+            >
+              {open ? 'Tutup' : 'Pilih saiz'} <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+            </button>
+          ) : qtyOf(null) === 0 ? (
             <AddBtn onClick={() => addItem(base, 1)} />
           ) : (
             <Stepper qty={qtyOf(null)} onDec={() => updateQuantity(product.id, qtyOf(null) - 1)} onInc={() => updateQuantity(product.id, qtyOf(null) + 1)} />
