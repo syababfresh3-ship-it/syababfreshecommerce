@@ -46,7 +46,7 @@ export default async function KurmaReadyMadePage() {
             Gift box kurma ready made — pilih kotak, bayar, kami hantar
           </h1>
           <p className="text-gray-500 mt-3 text-[15px] sm:text-lg max-w-2xl">
-            Kotak hadiah kurma siap bungkus dalam saiz 100g hingga 1kg. Beli dari 1 kotak untuk hadiah peribadi atau ratusan kotak untuk pejabat — harga ikut kuantiti, dihantar ke seluruh Malaysia.
+            Gift kurma dalam kotak hadiah siap bungkus, saiz 100g hingga 1kg. Beli dari 1 kotak untuk hadiah peribadi atau ratusan kotak untuk pejabat — harga ikut kuantiti, dihantar ke seluruh Malaysia.
           </p>
           {/* Chip saiz — anchor dalam page */}
           {groups.length > 0 && (
